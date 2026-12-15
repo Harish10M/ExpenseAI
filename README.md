@@ -1,3 +1,7 @@
+
+
+https://github.com/user-attachments/assets/e8d62d20-45ad-4156-82d3-c3e4b744c511
+
 # Kharchu
 
 Kharchu is an Android expense tracker that helps you decide how much you can spend before your next payday. It records supported payments, tracks shared bills and shows how a savings target changes your daily budget.
