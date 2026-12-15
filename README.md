@@ -1,201 +1,52 @@
-<div align="center">
-  <img src="assets/banner.png" width="100%" />
-</div>
+# Kharchu
 
-<br>
-
-<div align="center">
-
-# 🚀 ExpenseAI
-
-### Automatic spending, shared expenses, and purchase goals
-
-Capture • Understand • Settle • Save
-
-<br>
-
-![Flutter](https://img.shields.io/badge/Flutter-02569B?style=for-the-badge&logo=flutter&logoColor=white)
-![Supabase](https://img.shields.io/badge/Supabase-181818?style=for-the-badge&logo=supabase&logoColor=3ECF8E)
-![Gemini](https://img.shields.io/badge/Gemini-AI-blueviolet?style=for-the-badge)
-
-</div>
-
----
-
-# ✨ Core Features
-
-- 🔔 Automatic Android Transaction Capture
-- 💸 Local-First Expense Ledger
-- 🔎 Transaction Search, Filters & Review Queue
-- 📊 Monthly and Category Budgets
-- 👥 Group Expenses and Settlements
-- 🎯 Purchase Savings Goals
-- 🧾 Receipt-Assisted Expense Entry
-- 🔒 Biometric Security
-- 📄 PDF Statement Exports
-
-AI is used as optional support for receipt extraction and contextual goal
-guidance. It is not required for the core ledger.
-
-See [the high-level design](docs/ExpenseAI-HLD.md) for architecture, tradeoffs,
-and the staged delivery plan.
-
----
-
-# 📸 App Preview
-
-## 🏠 Dashboard
+Kharchu is an Android expense tracker that helps you decide how much you can spend before your next payday. It records supported payments, tracks shared bills and shows how a savings target changes your daily budget.
 
 <p align="center">
-  <img src="assets/screenshots/home.png" width="300"/>
-</p>
-
----
-
-## 📊 AI Analytics & Insights
-
-<p align="center">
-  <img src="assets/screenshots/analytics.png" width="300"/>
-  <img src="assets/screenshots/analytics2.png" width="300"/>
+  <a href="https://github.com/Harish10M/ExpenseAI/raw/refs/heads/main/docs/media/kharchu-promo.mp4">
+    <img src="docs/media/kharchu-promo.jpg" width="240" alt="Watch Kharchu split a ₹900 pizza bill between two friends">
+  </a>
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/analytics3.png" width="300"/>
+  <strong><a href="https://github.com/Harish10M/ExpenseAI/raw/refs/heads/main/docs/media/kharchu-promo.mp4">Watch or download the Android demo</a></strong> · 22 seconds · MP4 · 4.9 MB
 </p>
 
----
+## From payday to payday
 
-## 🤖 AI Savings Coach
+Choose when your budget resets, enter the amount you have for the cycle and set an optional savings target. Kharchu accounts for recorded spending and upcoming bills when calculating your daily budget.
 
-<p align="center">
-  <img src="assets/screenshots/coach.png" width="300"/>
-  <img src="assets/screenshots/coach2.png" width="300"/>
-</p>
+For example, with ₹8,500 left after bills, a ₹4,600 savings target leaves ₹3,900 to spend over 13 days. That works out to **₹300 a day**. The target is a planning tool. Kharchu never moves money.
 
----
+## What you can do
 
-## 🎯 Financial Goals
+- **Track expenses automatically.** Grant notification access to capture supported bank and UPI payments. You can also enter expenses manually, scan receipts or review an SMS import before saving it.
+- **Split bills with friends.** Divide a payment equally, choose custom amounts or assign receipt items. Keep the original payment and count only your share toward spending.
+- **Understand spending.** Explore daily charts and category totals in Stats. Search Activity by amount, date, source or review status.
+- **Plan ahead.** Track monthly category limits, recurring bills, reminders and contributions to savings goals.
+- **Protect your records.** Use a PIN or biometrics, work offline and sync pending expense changes when you reconnect.
 
-<p align="center">
-  <img src="assets/screenshots/goals.png" width="300"/>
-</p>
+## Inside the app
 
----
+| Payday setup | Savings target | Activity |
+|:---:|:---:|:---:|
+| ![Choosing a payday](docs/screenshots/budget-cycle.png) | ![Daily budget with and without a savings target](docs/screenshots/budget-savings.png) | ![Transaction history and filters](docs/screenshots/redesign-activity.png) |
 
-## 👥 Group Expense Splitting
+The video and screenshots use sample transactions. Kharchu supports light and dark themes.
 
-<p align="center">
-  <img src="assets/screenshots/group.png" width="300"/>
-</p>
+## Development
 
----
+Kharchu is built with Flutter and Provider. Supabase handles authentication and expense sync. Firebase supports Android distribution, and optional AI features help with receipt entry and savings goals.
 
-# ✨ Core Features & Domain Map
-
-## 🤖 Supportive AI
-
-- Receipt field extraction
-- Contextual savings-goal guidance
-- Deterministic fallbacks when AI is unavailable
-
-## 💬 SMS Transaction Parsing Engine
-
-- Real-time Banking SMS Detection
-- Regex-Based Merchant Classification
-- Income vs Expense Detection
-- Duplicate Transaction Prevention
-- OTP & Self-Transfer Filtering
-
-## 💸 Smart Budgeting System
-
-- Reactive Monthly Budgets
-- Dynamic Custom Categories
-- Spending Gauges & Visual Analytics
-- Real-time Remaining Balance Tracking
-
-## 🎯 Purchase Goals
-
-- Recorded contribution history
-- Remaining amount and deadline tracking
-- Required weekly or monthly contribution
-- Optional milestone celebration
-
-## 🤝 Group Expense Splitting
-
-- Equal / Unequal Splits
-- Debt Settlement Calculations
-- Shared Group Management
-- Split History Tracking
-
-## 🔐 Security & Privacy
-
-- Local Biometrics
-- Secure Pin Lock
-- Encrypted Secure Storage
-- Durable local expense cache and sync outbox
-
----
-
-# 🛠️ Technical Stack
-
-| Technology | Purpose |
+| Directory | Contents |
 |---|---|
-| Flutter | Cross-platform frontend |
-| Supabase | Backend & Realtime Database |
-| Gemini AI | AI Insights & Coaching |
-| Provider | State Management |
-| Firebase Messaging | Push Notifications |
-| fl_chart | Analytics Visualizations |
-| local_auth | Biometrics |
-| pdf & printing | Financial Reports |
+| [lib](lib/) | Flutter screens, widgets, providers and services |
+| [android](android/) | Android notification capture and home screen widgets |
+| [supabase](supabase/) | Database migrations and backend functions |
+| [test](test/) | Widget, business logic and backend tests |
 
----
+See the [architecture overview](docs/ExpenseAI-HLD.md), [Firebase setup](FIREBASE_SETUP.md) and [release checklist](docs/Stage-1-Release-Checklist.md). The repository retains its original ExpenseAI name.
 
-# 📂 Project Structure
+## License
 
-```text
-lib/
-├── models/
-├── providers/
-├── screens/
-├── services/
-├── widgets/
-├── utils/
-└── main.dart
-```
-
----
-
-# ⚡ Architecture Highlights
-
-- Offline-First Optimistic Syncing
-- AI Insight Caching Layer
-- Gemini Structured JSON Responses
-- Timeout Recovery Handling
-- Supabase Realtime Synchronization
-- Timezone-Aware Savings Streaks
-- High-Performance Custom Painters
-
----
-
-# 🔮 Future Roadmap
-
-- 🔐 Encrypted structured local database
-- 📱 Refined Home Screen Widgets
-- 🌍 Multi-Currency Support
-- 🏦 Bank API Integrations
-- 📅 Smart Subscription Detection
-
----
-
-# 📜 License
-
-MIT License
-
----
-
-<div align="center">
-
-### Built with ❤️ using Flutter, Supabase & Gemini AI
-
-</div>
+[MIT](LICENSE)
