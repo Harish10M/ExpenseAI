@@ -1,20 +1,12 @@
 
-
-https://github.com/user-attachments/assets/e8d62d20-45ad-4156-82d3-c3e4b744c511
-
 # Kharchu
 
 Kharchu is an Android expense tracker that helps you decide how much you can spend before your next payday. It records supported payments, tracks shared bills and shows how a savings target changes your daily budget.
 
-<p align="center">
-  <a href="https://github.com/Harish10M/ExpenseAI/raw/refs/heads/main/docs/media/kharchu-promo.mp4">
-    <img src="docs/media/kharchu-promo.jpg" width="240" alt="Watch Kharchu split a ₹900 pizza bill between two friends">
-  </a>
-</p>
+https://github.com/user-attachments/assets/e8d62d20-45ad-4156-82d3-c3e4b744c511
 
-<p align="center">
-  <strong><a href="https://github.com/Harish10M/ExpenseAI/raw/refs/heads/main/docs/media/kharchu-promo.mp4">Watch or download the Android demo</a></strong> · 22 seconds · MP4 · 4.9 MB
-</p>
+
+
 
 ## From payday to payday
 
