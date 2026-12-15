@@ -1,3 +1,6 @@
+import '../services/money_plan.dart';
+import 'allocation_screen.dart';
+import '../utils/motion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -24,13 +27,16 @@ class _EditExpenseScreenState extends State<EditExpenseScreen> {
   late ExpenseCategory _category;
   late DateTime _date;
   bool _isSaving = false;
+  bool _remember = false;
+  String get _merchant => merchantKey(widget.expense.merchant);
 
   @override
   void initState() {
     super.initState();
     _titleCtrl = TextEditingController(text: widget.expense.title);
-    _amountCtrl =
-        TextEditingController(text: widget.expense.amount.toStringAsFixed(2));
+    _amountCtrl = TextEditingController(
+      text: widget.expense.grossAmount.toStringAsFixed(2),
+    );
     _notesCtrl = TextEditingController(text: widget.expense.notes ?? '');
     _category = widget.expense.category;
     _date = widget.expense.date;
@@ -52,14 +58,25 @@ class _EditExpenseScreenState extends State<EditExpenseScreen> {
       lastDate: DateTime.now(),
       builder: (context, child) => Theme(
         data: Theme.of(context).copyWith(
-          colorScheme: Theme.of(context).colorScheme.copyWith(
-                primary: AppColors.primaryStart,
-              ),
+          colorScheme: Theme.of(
+            context,
+          ).colorScheme.copyWith(primary: AppColors.primaryStart),
         ),
         child: child!,
       ),
     );
-    if (picked != null) setState(() => _date = picked);
+    if (picked != null && mounted) {
+      setState(() {
+        _date = DateTime(
+          picked.year,
+          picked.month,
+          picked.day,
+          _date.hour,
+          _date.minute,
+          _date.second,
+        );
+      });
+    }
   }
 
   Future<void> _save() async {
@@ -73,6 +90,9 @@ class _EditExpenseScreenState extends State<EditExpenseScreen> {
     try {
       final updated = widget.expense.copyWith(
         title: _titleCtrl.text.trim(),
+        merchant: widget.expense.merchant == null
+            ? null
+            : _titleCtrl.text.trim(),
         amount: double.parse(_amountCtrl.text.trim()),
         category: _category,
         date: _date,
@@ -81,23 +101,34 @@ class _EditExpenseScreenState extends State<EditExpenseScreen> {
         reviewStatus: ExpenseReviewStatus.confirmed,
       );
 
-      await context.read<ExpenseProvider>().updateExpense(updated);
+      final data = context.read<ExpenseProvider>();
+      final session = data.transactionImportSession;
+      await data.updateExpense(updated);
+      var ruleFailed = false;
+      if (_remember &&
+          _merchant.isNotEmpty &&
+          _category != ExpenseCategory.income &&
+          session == data.transactionImportSession) {
+        try {
+          await data.changePlan((p) => p.rules[_merchant] = _category.name);
+        } catch (_) {
+          ruleFailed = true;
+        }
+      }
 
       if (mounted) {
         HapticFeedback.heavyImpact();
         Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Row(children: const [
-              Icon(Icons.check_circle_rounded, color: Colors.white, size: 18),
-              SizedBox(width: 10),
-              Text('Expense updated!',
-                  style: TextStyle(fontWeight: FontWeight.w600)),
-            ]),
+            content: ruleFailed
+                ? const Text('Expense saved. Could not save merchant rule.')
+                : const SavedMessage('Expense updated!'),
             backgroundColor: AppColors.success,
             behavior: SnackBarBehavior.floating,
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
             margin: const EdgeInsets.all(16),
             duration: const Duration(seconds: 2),
           ),
@@ -105,10 +136,14 @@ class _EditExpenseScreenState extends State<EditExpenseScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: const Text('Could not save your changes on this device. Please retry.'),
-          backgroundColor: AppColors.accent,
-        ));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text(
+              'Could not save your changes on this device. Please retry.',
+            ),
+            backgroundColor: AppColors.accent,
+          ),
+        );
         setState(() => _isSaving = false);
       }
     }
@@ -122,11 +157,14 @@ class _EditExpenseScreenState extends State<EditExpenseScreen> {
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        title: Text('Edit Expense',
-            style: TextStyle(
-                color: cs.onSurface,
-                fontSize: 17,
-                fontWeight: FontWeight.w700)),
+        title: Text(
+          'Edit Expense',
+          style: TextStyle(
+            color: cs.onSurface,
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
         leading: IconButton(
           icon: Container(
             width: 36,
@@ -134,10 +172,13 @@ class _EditExpenseScreenState extends State<EditExpenseScreen> {
             decoration: BoxDecoration(
               color: cs.surface,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: cs.outline.withOpacity(0.4)),
+              border: Border.all(color: cs.outline.withValues(alpha: 0.4)),
             ),
-            child: Icon(Icons.arrow_back_ios_new_rounded,
-                color: cs.onSurface.withOpacity(0.6), size: 14),
+            child: Icon(
+              Icons.arrow_back_ios_new_rounded,
+              color: cs.onSurface.withValues(alpha: 0.6),
+              size: 14,
+            ),
           ),
           onPressed: () => Navigator.pop(context),
         ),
@@ -145,7 +186,9 @@ class _EditExpenseScreenState extends State<EditExpenseScreen> {
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
           color: Theme.of(context).scaffoldBackgroundColor,
-          border: Border(top: BorderSide(color: cs.outline.withOpacity(0.15))),
+          border: Border(
+            top: BorderSide(color: cs.outline.withValues(alpha: 0.15)),
+          ),
         ),
         child: SafeArea(
           top: false,
@@ -165,10 +208,59 @@ class _EditExpenseScreenState extends State<EditExpenseScreen> {
             children: [
               const SizedBox(height: 8),
               _buildAmountInput(cs),
+              if (widget.expense.category != ExpenseCategory.income)
+                TextButton.icon(
+                  icon: const Icon(Icons.call_split),
+                  label: Text(
+                    widget.expense.allocation == null
+                        ? 'Split or record a refund'
+                        : 'View payment and repayments',
+                  ),
+                  onPressed: _isSaving
+                      ? null
+                      : () async {
+                          if (_titleCtrl.text != widget.expense.title ||
+                              double.tryParse(_amountCtrl.text) !=
+                                  widget.expense.grossAmount ||
+                              _date != widget.expense.date ||
+                              _category != widget.expense.category ||
+                              _notesCtrl.text != (widget.expense.notes ?? '') ||
+                              _remember) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Save your edits before managing this payment.',
+                                ),
+                              ),
+                            );
+                            return;
+                          }
+                          final changed = await Navigator.push<bool>(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => AllocationScreen(widget.expense),
+                            ),
+                          );
+                          if (changed == true && context.mounted)
+                            Navigator.pop(context);
+                        },
+                ),
               const SizedBox(height: 28),
               _buildSectionLabel('Category', cs),
               const SizedBox(height: 12),
               _buildCategoryGrid(cs),
+              if (_merchant.isNotEmpty && _category != ExpenseCategory.income)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _remember,
+                  onChanged: (v) => setState(() => _remember = v),
+                  title: Text(
+                    'Use ${_category.label} for future payments to ${widget.expense.merchant}',
+                  ),
+                  subtitle: const Text(
+                    'Exact merchant match on this device. Manage rules in Settings.',
+                  ),
+                ),
               const SizedBox(height: 24),
               _buildSectionLabel('What did you spend on?', cs),
               const SizedBox(height: 10),
@@ -177,8 +269,11 @@ class _EditExpenseScreenState extends State<EditExpenseScreen> {
                 style: TextStyle(color: cs.onSurface, fontSize: 15),
                 decoration: InputDecoration(
                   hintText: 'e.g. Lunch at Cafe',
-                  prefixIcon:
-                      Icon(_category.icon, color: _category.color, size: 18),
+                  prefixIcon: Icon(
+                    _category.icon,
+                    color: _category.color,
+                    size: 18,
+                  ),
                 ),
                 validator: (v) => v == null || v.trim().isEmpty
                     ? 'Please enter a title'
@@ -218,13 +313,15 @@ class _EditExpenseScreenState extends State<EditExpenseScreen> {
           colors: [
             AppColors.surfaceCard,
             AppColors.surface,
-            AppColors.background
+            AppColors.background,
           ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         border: Border.all(
-            color: AppColors.primaryStart.withValues(alpha: 0.35), width: 1),
+          color: AppColors.primaryStart.withValues(alpha: 0.35),
+          width: 1,
+        ),
         boxShadow: [
           BoxShadow(
             color: AppColors.primaryStart.withValues(alpha: 0.2),
@@ -252,20 +349,25 @@ class _EditExpenseScreenState extends State<EditExpenseScreen> {
             children: [
               ShaderMask(
                 shaderCallback: (b) => AppColors.goldGradient.createShader(b),
-                child: const Text('₹',
-                    style: TextStyle(
-                        fontSize: 32,
-                        fontWeight: FontWeight.w300,
-                        color: Colors.white,
-                        height: 1.4)),
+                child: const Text(
+                  '₹',
+                  style: TextStyle(
+                    fontSize: 32,
+                    fontWeight: FontWeight.w300,
+                    color: Colors.white,
+                    height: 1.4,
+                  ),
+                ),
               ),
               const SizedBox(width: 4),
               Flexible(
                 child: IntrinsicWidth(
                   child: TextFormField(
                     controller: _amountCtrl,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
+                    readOnly: widget.expense.allocation != null,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                     style: const TextStyle(
                       fontSize: 52,
                       fontWeight: FontWeight.w800,
@@ -308,44 +410,66 @@ class _EditExpenseScreenState extends State<EditExpenseScreen> {
     return Wrap(
       spacing: 8,
       runSpacing: 8,
-      children: ExpenseCategory.values.map((cat) {
-        final selected = _category == cat;
-        return GestureDetector(
-          onTap: () {
-            HapticFeedback.selectionClick();
-            setState(() => _category = cat);
-          },
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: selected ? cat.color.withValues(alpha: 0.15) : cs.surface,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: selected ? cat.color : cs.outline.withOpacity(0.3),
-                width: selected ? 1.5 : 0.5,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(cat.icon,
-                    color: selected ? cat.color : cs.onSurface.withOpacity(0.4),
-                    size: 15),
-                const SizedBox(width: 6),
-                Text(
-                  cat.label,
-                  style: TextStyle(
-                    color: selected ? cat.color : cs.onSurface.withOpacity(0.6),
-                    fontSize: 12,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+      children: ExpenseCategory.values
+          .where(
+            (cat) =>
+                widget.expense.allocation == null ||
+                cat != ExpenseCategory.income,
+          )
+          .map((cat) {
+            final selected = _category == cat;
+            return GestureDetector(
+              onTap: () {
+                HapticFeedback.selectionClick();
+                setState(() => _category = cat);
+              },
+              child: AnimatedContainer(
+                duration: AppMotion.duration(context),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? cat.color.withValues(alpha: 0.15)
+                      : cs.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: selected
+                        ? cat.color
+                        : cs.outline.withValues(alpha: 0.3),
+                    width: selected ? 1.5 : 0.5,
                   ),
                 ),
-              ],
-            ),
-          ),
-        );
-      }).toList(),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      cat.icon,
+                      color: selected
+                          ? cat.color
+                          : cs.onSurface.withValues(alpha: 0.4),
+                      size: 15,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      cat.label,
+                      style: TextStyle(
+                        color: selected
+                            ? cat.color
+                            : cs.onSurface.withValues(alpha: 0.6),
+                        fontSize: 12,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          })
+          .toList(),
     );
   }
 
@@ -357,23 +481,32 @@ class _EditExpenseScreenState extends State<EditExpenseScreen> {
         decoration: BoxDecoration(
           color: cs.surface,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: cs.outline.withOpacity(0.3), width: 0.5),
+          border: Border.all(
+            color: cs.outline.withValues(alpha: 0.3),
+            width: 0.5,
+          ),
         ),
         child: Row(
           children: [
-            Icon(Icons.calendar_today_rounded,
-                size: 18, color: cs.onSurface.withOpacity(0.5)),
+            Icon(
+              Icons.calendar_today_rounded,
+              size: 18,
+              color: cs.onSurface.withValues(alpha: 0.5),
+            ),
             const SizedBox(width: 12),
             Text(
               '${_date.day} ${_monthName(_date.month)} ${_date.year}',
               style: TextStyle(
-                  color: cs.onSurface,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w500),
+                color: cs.onSurface,
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+              ),
             ),
             const Spacer(),
-            Icon(Icons.keyboard_arrow_down_rounded,
-                color: cs.onSurface.withOpacity(0.4)),
+            Icon(
+              Icons.keyboard_arrow_down_rounded,
+              color: cs.onSurface.withValues(alpha: 0.4),
+            ),
           ],
         ),
       ),
@@ -389,16 +522,19 @@ class _EditExpenseScreenState extends State<EditExpenseScreen> {
         style: ElevatedButton.styleFrom(
           backgroundColor: Colors.transparent,
           padding: EdgeInsets.zero,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
         ),
         child: Ink(
           decoration: BoxDecoration(
             gradient: _isSaving
-                ? LinearGradient(colors: [
-                    cs.onSurface.withOpacity(0.1),
-                    cs.onSurface.withOpacity(0.1),
-                  ])
+                ? LinearGradient(
+                    colors: [
+                      cs.onSurface.withValues(alpha: 0.1),
+                      cs.onSurface.withValues(alpha: 0.1),
+                    ],
+                  )
                 : AppColors.primaryGradient,
             borderRadius: BorderRadius.circular(18),
           ),
@@ -409,7 +545,9 @@ class _EditExpenseScreenState extends State<EditExpenseScreen> {
                     width: 22,
                     height: 22,
                     child: CircularProgressIndicator(
-                        strokeWidth: 2.5, color: Colors.white),
+                      strokeWidth: 2.5,
+                      color: Colors.white,
+                    ),
                   )
                 : const Text(
                     'Save Changes',
@@ -430,7 +568,7 @@ class _EditExpenseScreenState extends State<EditExpenseScreen> {
     return Text(
       text,
       style: TextStyle(
-        color: cs.onSurface.withOpacity(0.55),
+        color: cs.onSurface.withValues(alpha: 0.55),
         fontSize: 13,
         fontWeight: FontWeight.w600,
         letterSpacing: 0.3,
@@ -451,7 +589,7 @@ class _EditExpenseScreenState extends State<EditExpenseScreen> {
       'Sep',
       'Oct',
       'Nov',
-      'Dec'
+      'Dec',
     ];
     return months[m - 1];
   }

@@ -27,8 +27,12 @@ class SubscriptionService {
   static List<DetectedSubscription> detect(List<Expense> expenses) {
     // Only consider expenses with a known merchant or auto-detected title
     final candidates = expenses.where((e) {
+      if (e.category == ExpenseCategory.income ||
+          e.amount <= 0 ||
+          e.allocation != null)
+        return false;
       final key = e.merchant ?? e.title;
-      return key.trim().isNotEmpty;
+      return key.trim().isNotEmpty && key.trim().toLowerCase() != 'unknown';
     }).toList();
 
     // key = "merchant|amount"
@@ -51,12 +55,14 @@ class SubscriptionService {
         // Use most recent expense for category/merchant
         items.sort((a, b) => b.date.compareTo(a.date));
         final sample = items.first;
-        subscriptions.add(DetectedSubscription(
-          merchant: sample.merchant ?? sample.title,
-          amount: sample.amount,
-          monthCount: months.length,
-          category: sample.category,
-        ));
+        subscriptions.add(
+          DetectedSubscription(
+            merchant: sample.merchant ?? sample.title,
+            amount: sample.amount,
+            monthCount: months.length,
+            category: sample.category,
+          ),
+        );
       }
     }
 

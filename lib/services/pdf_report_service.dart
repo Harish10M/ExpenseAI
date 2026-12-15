@@ -1,3 +1,5 @@
+import 'monthly_stats.dart';
+import '../models/category.dart';
 import 'dart:typed_data';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
@@ -5,6 +7,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import '../models/expense.dart';
 import '../models/budget.dart';
+import '../utils/constants.dart';
 
 class PdfReportService {
   /// Generates and shares a monthly PDF report.
@@ -26,7 +29,10 @@ class PdfReportService {
     );
 
     final monthName = DateFormat('MMMM yyyy').format(DateTime(year, month));
-    await Printing.sharePdf(bytes: bytes, filename: 'ExpenseAI_$monthName.pdf');
+    await Printing.sharePdf(
+      bytes: bytes,
+      filename: '${AppStrings.appName}_$monthName.pdf',
+    );
   }
 
   static Future<Uint8List> _buildPdf({
@@ -39,20 +45,22 @@ class PdfReportService {
   }) async {
     final doc = pw.Document();
     final monthName = DateFormat('MMMM yyyy').format(DateTime(year, month));
-    final fmt = NumberFormat.currency(symbol: currency, decimalDigits: 0);
+    final fmt = NumberFormat.currency(symbol: currency, decimalDigits: 2);
 
     // ── Compute analytics ────────────────────────────────────────────────
-    final monthExpenses = expenses
-        .where((e) => e.date.month == month && e.date.year == year)
-        .toList();
-
-    final totalExpenses = monthExpenses.fold<double>(0, (s, e) => s + e.amount);
-    // Income from salary history is not stored in expenses;
-    // show total expenses and savings rate as zero if no income source.
-    const totalIncome = 0.0;
-    const netSavings = 0.0;
-    const savingsRate = 0.0;
-
+    final stats = MonthlyStats.fromExpenses(expenses, DateTime(year, month));
+    final monthExpenses = expenses.where((e) {
+      final local = e.date.toLocal();
+      return local.month == month &&
+          local.year == year &&
+          e.category != ExpenseCategory.income &&
+          e.amount.isFinite &&
+          e.amount > 0;
+    }).toList();
+    final totalExpenses = stats.spent;
+    final totalIncome = stats.income;
+    final netSavings = stats.net;
+    final savingsRate = totalIncome > 0 ? 100 * netSavings / totalIncome : 0.0;
     // Category breakdown
     final catBreakdown = <String, double>{};
     for (final e in monthExpenses) {
@@ -73,12 +81,10 @@ class PdfReportService {
     final top5 = top5Merchants.take(5).toList();
 
     // Daily spending
-    final dailyMap = <int, double>{};
-    for (final e in monthExpenses) {
-      if (e.amount > 0 == true) continue;
-      dailyMap[e.date.day] = (dailyMap[e.date.day] ?? 0) + e.amount;
-    }
-
+    final dailyMap = <int, double>{
+      for (final (i, value) in stats.dailySpending.indexed)
+        if (value > 0) i + 1: value,
+    };
     final primaryColor = PdfColor.fromHex('#7C3AED');
     final accentColor = PdfColor.fromHex('#06B6D4');
     final lightGray = PdfColors.grey200;
@@ -110,8 +116,14 @@ class PdfReportService {
           // ── Category breakdown ────────────────────────────────────────
           _sectionTitle('Category Breakdown', primaryColor),
           pw.SizedBox(height: 8),
-          _buildCategoryTable(sortedCats, totalExpenses, fmt, primaryColor,
-              lightGray, darkGray),
+          _buildCategoryTable(
+            sortedCats,
+            totalExpenses,
+            fmt,
+            primaryColor,
+            lightGray,
+            darkGray,
+          ),
           pw.SizedBox(height: 20),
 
           // ── Budget vs Actual ──────────────────────────────────────────
@@ -119,7 +131,13 @@ class PdfReportService {
             _sectionTitle('Budget vs Actual', primaryColor),
             pw.SizedBox(height: 8),
             _buildBudgetTable(
-                budgets, catBreakdown, fmt, primaryColor, lightGray, darkGray),
+              budgets,
+              catBreakdown,
+              fmt,
+              primaryColor,
+              lightGray,
+              darkGray,
+            ),
             pw.SizedBox(height: 20),
           ],
 
@@ -128,7 +146,13 @@ class PdfReportService {
             _sectionTitle('Top 5 Merchants', primaryColor),
             pw.SizedBox(height: 8),
             _buildMerchantsTable(
-                top5, totalExpenses, fmt, primaryColor, lightGray, darkGray),
+              top5,
+              totalExpenses,
+              fmt,
+              primaryColor,
+              lightGray,
+              darkGray,
+            ),
             pw.SizedBox(height: 20),
           ],
 
@@ -154,20 +178,31 @@ class PdfReportService {
       child: pw.Row(
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
         children: [
-          pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-            pw.Text('ExpenseAI',
+          pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Text(
+                AppStrings.appName,
                 style: pw.TextStyle(
-                    fontSize: 22,
-                    fontWeight: pw.FontWeight.bold,
-                    color: primaryColor)),
-            pw.Text('Monthly Financial Report',
-                style: pw.TextStyle(fontSize: 11, color: PdfColors.grey600)),
-          ]),
-          pw.Text(monthName,
-              style: pw.TextStyle(
-                  fontSize: 14,
+                  fontSize: 22,
                   fontWeight: pw.FontWeight.bold,
-                  color: PdfColors.grey800)),
+                  color: primaryColor,
+                ),
+              ),
+              pw.Text(
+                'Monthly Financial Report',
+                style: pw.TextStyle(fontSize: 11, color: PdfColors.grey600),
+              ),
+            ],
+          ),
+          pw.Text(
+            monthName,
+            style: pw.TextStyle(
+              fontSize: 14,
+              fontWeight: pw.FontWeight.bold,
+              color: PdfColors.grey800,
+            ),
+          ),
         ],
       ),
     );
@@ -182,10 +217,14 @@ class PdfReportService {
       child: pw.Row(
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
         children: [
-          pw.Text('Generated by ExpenseAI',
-              style: pw.TextStyle(fontSize: 9, color: gray)),
-          pw.Text('Page ${context.pageNumber} of ${context.pagesCount}',
-              style: pw.TextStyle(fontSize: 9, color: gray)),
+          pw.Text(
+            'Generated by ${AppStrings.appName}',
+            style: pw.TextStyle(fontSize: 9, color: gray),
+          ),
+          pw.Text(
+            'Page ${context.pageNumber} of ${context.pagesCount}',
+            style: pw.TextStyle(fontSize: 9, color: gray),
+          ),
         ],
       ),
     );
@@ -205,25 +244,49 @@ class PdfReportService {
     return pw.Row(
       children: [
         _summaryBox(
-            'Total Income', fmt.format(totalIncome), accentColor, lightGray),
-        pw.SizedBox(width: 8),
-        _summaryBox('Total Expenses', fmt.format(totalExpenses),
-            PdfColor.fromHex('#EF4444'), lightGray),
+          'Total Income',
+          fmt.format(totalIncome),
+          accentColor,
+          lightGray,
+        ),
         pw.SizedBox(width: 8),
         _summaryBox(
-            'Net Savings', fmt.format(netSavings), primaryColor, lightGray),
+          'Total Expenses',
+          fmt.format(totalExpenses),
+          PdfColor.fromHex('#EF4444'),
+          lightGray,
+        ),
         pw.SizedBox(width: 8),
-        _summaryBox('Savings Rate', '${savingsRate.toStringAsFixed(1)}%',
-            PdfColor.fromHex('#10B981'), lightGray),
+        _summaryBox(
+          'Recorded net',
+          fmt.format(netSavings),
+          primaryColor,
+          lightGray,
+        ),
         pw.SizedBox(width: 8),
-        _summaryBox('Health Score', '${healthScore.toStringAsFixed(0)}/100',
-            primaryColor, lightGray),
+        _summaryBox(
+          'Savings Rate',
+          totalIncome <= 0 ? 'N/A' : '${savingsRate.toStringAsFixed(1)}%',
+          PdfColor.fromHex('#10B981'),
+          lightGray,
+        ),
+        pw.SizedBox(width: 8),
+        _summaryBox(
+          'Health Score',
+          '${healthScore.toStringAsFixed(0)}/100',
+          primaryColor,
+          lightGray,
+        ),
       ],
     );
   }
 
   static pw.Widget _summaryBox(
-      String label, String value, PdfColor color, PdfColor bg) {
+    String label,
+    String value,
+    PdfColor color,
+    PdfColor bg,
+  ) {
     return pw.Expanded(
       child: pw.Container(
         padding: const pw.EdgeInsets.all(10),
@@ -234,14 +297,19 @@ class PdfReportService {
         child: pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
-            pw.Text(label,
-                style: pw.TextStyle(fontSize: 8, color: PdfColors.grey600)),
+            pw.Text(
+              label,
+              style: pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
+            ),
             pw.SizedBox(height: 4),
-            pw.Text(value,
-                style: pw.TextStyle(
-                    fontSize: 12,
-                    fontWeight: pw.FontWeight.bold,
-                    color: color)),
+            pw.Text(
+              value,
+              style: pw.TextStyle(
+                fontSize: 12,
+                fontWeight: pw.FontWeight.bold,
+                color: color,
+              ),
+            ),
           ],
         ),
       ),
@@ -249,9 +317,14 @@ class PdfReportService {
   }
 
   static pw.Widget _sectionTitle(String title, PdfColor color) {
-    return pw.Text(title,
-        style: pw.TextStyle(
-            fontSize: 13, fontWeight: pw.FontWeight.bold, color: color));
+    return pw.Text(
+      title,
+      style: pw.TextStyle(
+        fontSize: 13,
+        fontWeight: pw.FontWeight.bold,
+        color: color,
+      ),
+    );
   }
 
   static pw.Widget _buildCategoryTable(
@@ -345,8 +418,9 @@ class PdfReportService {
         crossAxisAlignment: pw.CrossAxisAlignment.end,
         children: days.map((day) {
           final val = dailyMap[day] ?? 0.0;
-          final height =
-              maxVal > 0 ? (val / maxVal * 60).clamp(2.0, 60.0) : 2.0;
+          final height = maxVal > 0
+              ? (val / maxVal * 60).clamp(2.0, 60.0)
+              : 2.0;
           return pw.Expanded(
             child: pw.Padding(
               padding: const pw.EdgeInsets.symmetric(horizontal: 0.5),
@@ -379,29 +453,43 @@ class PdfReportService {
         pw.TableRow(
           decoration: pw.BoxDecoration(color: headerColor),
           children: headers
-              .map((h) => pw.Padding(
-                    padding: const pw.EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 6),
-                    child: pw.Text(h,
-                        style: pw.TextStyle(
-                            fontSize: 9,
-                            fontWeight: pw.FontWeight.bold,
-                            color: PdfColors.white)),
-                  ))
+              .map(
+                (h) => pw.Padding(
+                  padding: const pw.EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
+                  child: pw.Text(
+                    h,
+                    style: pw.TextStyle(
+                      fontSize: 9,
+                      fontWeight: pw.FontWeight.bold,
+                      color: PdfColors.white,
+                    ),
+                  ),
+                ),
+              )
               .toList(),
         ),
         ...rows.asMap().entries.map((entry) {
           final isEven = entry.key % 2 == 0;
           return pw.TableRow(
-            decoration:
-                pw.BoxDecoration(color: isEven ? lightGray : PdfColors.white),
+            decoration: pw.BoxDecoration(
+              color: isEven ? lightGray : PdfColors.white,
+            ),
             children: entry.value
-                .map((cell) => pw.Padding(
-                      padding: const pw.EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 5),
-                      child: pw.Text(cell,
-                          style: pw.TextStyle(fontSize: 9, color: textColor)),
-                    ))
+                .map(
+                  (cell) => pw.Padding(
+                    padding: const pw.EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 5,
+                    ),
+                    child: pw.Text(
+                      cell,
+                      style: pw.TextStyle(fontSize: 9, color: textColor),
+                    ),
+                  ),
+                )
                 .toList(),
           );
         }),

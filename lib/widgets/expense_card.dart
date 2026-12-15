@@ -9,13 +9,17 @@ class ExpenseCard extends StatelessWidget {
   const ExpenseCard({
     super.key,
     required this.expense,
-    required this.onDelete,
+    this.onDelete,
     this.onTap,
+    this.showExpandedLabels = false,
+    this.showTime = false,
   });
 
   final Expense expense;
-  final FutureOr<void> Function() onDelete;
+  final FutureOr<void> Function()? onDelete;
   final VoidCallback? onTap;
+  final bool showExpandedLabels;
+  final bool showTime;
 
   @override
   Widget build(BuildContext context) {
@@ -26,13 +30,125 @@ class ExpenseCard extends StatelessWidget {
         : expense.title;
     final isIncome = expense.category.name == 'income';
 
+    final card = Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(22),
+        child: Ink(
+          padding: const EdgeInsets.symmetric(vertical: 13),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: cs.outlineVariant)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: expense.category.color.withValues(alpha: .14),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  expense.category.icon,
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? expense.category.color
+                      : cs.onSurface,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: Text(
+                            primaryLabel,
+                            maxLines: showExpandedLabels ? 2 : 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: cs.onSurface,
+                              fontSize: 16,
+                              height: 1.25,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 2,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerRight,
+                            child: Text(
+                              '${isIncome ? '+' : '−'}${CurrencyFormatter.formatPrecise(expense.amount)}',
+                              maxLines: 1,
+                              style: TextStyle(
+                                color: isIncome
+                                    ? (Theme.of(context).brightness ==
+                                              Brightness.dark
+                                          ? AppColors.success
+                                          : const Color(0xFF14664C))
+                                    : cs.onSurface,
+                                fontSize: 16,
+                                height: 1.2,
+                                letterSpacing: -.25,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${expense.category.label}  •  ${showTime ? AppFormatters.time(expense.date.toLocal()) : DateFormatter.format(expense.date.toLocal())}',
+                      maxLines: showExpandedLabels ? 2 : 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: cs.onSurfaceVariant,
+                        fontSize: 13,
+                        height: 1.3,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    if (expense.allocation case final a?)
+                      Text(
+                        a.groupId == null
+                            ? 'Refund applied'
+                            : 'Your share · ${CurrencyFormatter.formatPrecise(expense.grossAmount)} paid',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    if (expense.source != ExpenseSource.manual ||
+                        expense.reviewStatus ==
+                            ExpenseReviewStatus.needsReview) ...[
+                      const SizedBox(height: 7),
+                      _SourceBadge(expense: expense),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    final delete = onDelete;
+    if (delete == null) return card;
+
     return Dismissible(
       key: ValueKey(expense.id),
       direction: DismissDirection.endToStart,
       confirmDismiss: (_) async {
         if (await _confirmDelete(context) != true) return false;
         try {
-          await onDelete();
+          await delete();
           return true;
         } catch (_) {
           if (context.mounted)
@@ -72,107 +188,7 @@ class ExpenseCard extends StatelessWidget {
           ],
         ),
       ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(22),
-          child: Ink(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: cs.surface,
-              borderRadius: BorderRadius.circular(22),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: cs.onSurface.withValues(alpha: .08),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: cs.onSurface.withValues(alpha: .08),
-                    ),
-                  ),
-                  child: Icon(
-                    expense.category.icon,
-                    color: cs.onSurface,
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            flex: 3,
-                            child: Text(
-                              primaryLabel,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: cs.onSurface,
-                                fontSize: 14,
-                                height: 1.25,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            flex: 2,
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerRight,
-                              child: Text(
-                                '${isIncome ? '+' : '−'}${CurrencyFormatter.format(expense.amount)}',
-                                maxLines: 1,
-                                style: TextStyle(
-                                  color: isIncome
-                                      ? AppColors.success
-                                      : AppColors.error,
-                                  fontSize: 15,
-                                  height: 1.2,
-                                  letterSpacing: -.25,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${expense.category.label}  •  ${DateFormatter.format(expense.date)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: cs.onSurfaceVariant,
-                          fontSize: 11,
-                          height: 1.3,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      if (expense.source != ExpenseSource.manual ||
-                          expense.reviewStatus ==
-                              ExpenseReviewStatus.needsReview) ...[
-                        const SizedBox(height: 7),
-                        _SourceBadge(expense: expense),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+      child: card,
     );
   }
 
@@ -194,7 +210,9 @@ class ExpenseCard extends StatelessWidget {
             ),
             title: const Text('Delete transaction?'),
             content: Text(
-              '“${expense.merchant ?? expense.title}” will be removed from your ledger.',
+              expense.allocation != null
+                  ? 'This removes the original transaction and its entire split, refund or repayment history.'
+                  : '“${expense.merchant ?? expense.title}” will be removed from your ledger.',
               textAlign: TextAlign.center,
             ),
             actions: [
@@ -224,18 +242,26 @@ class _SourceBadge extends StatelessWidget {
     final needsReview = expense.reviewStatus == ExpenseReviewStatus.needsReview;
     final color = needsReview
         ? AppColors.warning
-        : expense.source == ExpenseSource.notification
-        ? AppColors.success
+        : (expense.source == ExpenseSource.notification ||
+              expense.source == ExpenseSource.sms)
+        ? (Theme.of(context).brightness == Brightness.dark
+              ? AppColors.success
+              : const Color(0xFF14664C))
         : AppColors.primaryStart;
     final icon = needsReview
         ? Icons.error_outline_rounded
-        : expense.source == ExpenseSource.notification
+        : (expense.source == ExpenseSource.notification ||
+              expense.source == ExpenseSource.sms)
         ? Icons.bolt_rounded
         : Icons.document_scanner_outlined;
     final label = needsReview
         ? 'Needs review'
-        : expense.source == ExpenseSource.notification
-        ? 'Automatically captured'
+        : (expense.source == ExpenseSource.notification ||
+              expense.source == ExpenseSource.sms)
+        ? (expense.source == ExpenseSource.sms ||
+                  expense.notes == 'Imported from transaction SMS'
+              ? 'Imported from SMS'
+              : 'Automatically captured')
         : 'Receipt scanned';
 
     return Semantics(
@@ -257,8 +283,8 @@ class _SourceBadge extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: color,
-                  fontSize: 9,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  fontSize: 11,
                   fontWeight: FontWeight.w500,
                 ),
               ),

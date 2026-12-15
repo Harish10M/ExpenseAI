@@ -1,3 +1,4 @@
+import 'utils/motion.dart';
 import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
@@ -20,10 +21,11 @@ import 'providers/app_lock_provider.dart';
 import 'screens/home_screen.dart';
 
 import 'screens/transactions_screen.dart';
-import 'screens/groups_screen.dart';
+import 'screens/stats_screen.dart';
 import 'screens/goals_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/auth/login_screen.dart';
+import 'screens/startup_splash.dart';
 import 'screens/lock_screen.dart';
 import 'services/supabase_service.dart';
 import 'services/push_notification_service.dart';
@@ -32,38 +34,84 @@ import 'widgets/expense_storage_gate.dart';
 import 'services/diagnostics_service.dart';
 import 'services/home_widget_service.dart';
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  try {
-    await SupabaseService.initialize();
-  } catch (_) {
-    runApp(
-      MaterialApp(
-        home: ExpenseStorageGate(
-          error:
-              'Secure sign-in storage is unavailable. Unlock your device and retry. Existing records have been kept.',
-          onRetry: main,
-        ),
-      ),
-    );
-    return;
+  runApp(const _AppBootstrap());
+}
+
+class _AppBootstrap extends StatefulWidget {
+  const _AppBootstrap();
+
+  @override
+  State<_AppBootstrap> createState() => _AppBootstrapState();
+}
+
+class _AppBootstrapState extends State<_AppBootstrap>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _launch = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 480),
+  );
+  @override
+  void initState() {
+    super.initState();
+    _launch.forward();
   }
-  try {
-    await Firebase.initializeApp();
-    await DiagnosticsService.initialize();
-    await PushNotificationService.initialize();
-  } catch (_) {}
 
-  FlutterError.onError = (details) {
-    if (kDebugMode) FlutterError.presentError(details);
-    unawaited(DiagnosticsService.record(DiagnosticCode.uncaughtFailure));
-  };
+  @override
+  void dispose() {
+    _launch.dispose();
+    super.dispose();
+  }
 
-  runApp(const ExpenseTrackerApp());
+  late Future<void> _startup = _initialize();
+
+  Future<void> _initialize() async {
+    await SupabaseService.initialize();
+    try {
+      await Firebase.initializeApp();
+      await DiagnosticsService.initialize();
+      await PushNotificationService.initialize();
+    } catch (_) {}
+
+    FlutterError.onError = (details) {
+      if (kDebugMode) FlutterError.presentError(details);
+      unawaited(DiagnosticsService.record(DiagnosticCode.uncaughtFailure));
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<void>(
+      future: _startup,
+      builder: (context, snapshot) {
+        final finished = snapshot.connectionState == ConnectionState.done;
+        if (finished && !snapshot.hasError) {
+          return ExpenseTrackerApp(launch: _launch);
+        }
+
+        return MaterialApp(
+          title: AppStrings.appName,
+          debugShowCheckedModeBanner: false,
+          home: finished
+              ? ExpenseStorageGate(
+                  error:
+                      'Secure sign-in storage is unavailable. Unlock your device and retry. Existing records have been kept.',
+                  onRetry: () => setState(() => _startup = _initialize()),
+                )
+              : StartupSplash(progress: _launch),
+        );
+      },
+    );
+  }
 }
 
 class ExpenseTrackerApp extends StatelessWidget {
-  const ExpenseTrackerApp({super.key});
+  const ExpenseTrackerApp({
+    super.key,
+    this.launch = const AlwaysStoppedAnimation(1),
+  });
+  final Animation<double> launch;
 
   @override
   Widget build(BuildContext context) {
@@ -106,7 +154,7 @@ class ExpenseTrackerApp extends StatelessWidget {
             themeMode: ThemeMode.system,
             // Light theme still available as fallback
             darkTheme: AppTheme.of(themeProvider.themeId),
-            home: const AuthGate(),
+            home: AuthGate(launch: launch),
           );
         },
       ),
@@ -115,7 +163,8 @@ class ExpenseTrackerApp extends StatelessWidget {
 }
 
 class AuthGate extends StatefulWidget {
-  const AuthGate({super.key});
+  const AuthGate({super.key, this.launch = const AlwaysStoppedAnimation(1)});
+  final Animation<double> launch;
 
   @override
   State<AuthGate> createState() => _AuthGateState();
@@ -171,18 +220,11 @@ class _AuthGateState extends State<AuthGate> {
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting ||
             _showOnboarding == null) {
-          return const Scaffold(
-            body: Center(
-              child: CircularProgressIndicator(
-                color: AppColors.primaryStart,
-                strokeWidth: 2,
-              ),
-            ),
-          );
+          return StartupSplash(progress: widget.launch);
         }
 
         final session = snapshot.data?.session;
-        if (session == null) return const LoginScreen();
+        if (session == null) return const Reveal(child: LoginScreen());
 
         if (_showOnboarding == true) {
           return OnboardingScreen(
@@ -190,7 +232,7 @@ class _AuthGateState extends State<AuthGate> {
           );
         }
 
-        return const LockScreen(child: AppShell());
+        return const LockScreen(child: Reveal(child: AppShell()));
       },
     );
   }
@@ -203,30 +245,8 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell>
-    with SingleTickerProviderStateMixin {
-  int _currentIndex = 0;
-  late final AnimationController _pageMotion = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 340),
-    value: 1,
-  );
-  @override
-  void dispose() {
-    _pageMotion.dispose();
-    super.dispose();
-  }
-
+class _AppShellState extends State<AppShell> {
   String? _widgetSignature;
-
-  // Home | Activity | [Add — action] | Groups | Goals
-  final List<Widget> _screens = [
-    const HomeScreen(),
-    const TransactionsScreen(),
-    kDebugMode ? const _DebugBlankTab() : const SizedBox.shrink(),
-    const GroupsScreen(),
-    const GoalsScreen(),
-  ];
 
   @override
   Widget build(BuildContext context) {
@@ -265,32 +285,43 @@ class _AppShellState extends State<AppShell>
         onRetry: expenses.loadData,
       );
     }
+    return const _TabNavigation();
+  }
+}
+
+// Tab selection must not recompute transaction totals for Android widgets.
+class _TabNavigation extends StatefulWidget {
+  const _TabNavigation();
+
+  @override
+  State<_TabNavigation> createState() => _TabNavigationState();
+}
+
+class _TabNavigationState extends State<_TabNavigation> {
+  int _currentIndex = 0;
+  // Home | Activity | [Add — action] | Stats | Goals
+  late final List<Widget> _screens = [
+    HomeScreen(
+      onStats: () => _selectTab(3),
+      onShowActivity: () => _selectTab(1),
+    ),
+    TransactionsScreen(onStats: () => _selectTab(3)),
+    kDebugMode ? const _DebugBlankTab() : const SizedBox.shrink(),
+    const StatsScreen(),
+    const GoalsScreen(),
+  ];
+
+  void _selectTab(int index) {
+    if (index == 2 || index == _currentIndex) return;
+    setState(() => _currentIndex = index);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return AppTabFrame(
-      body: AnimatedBuilder(
-        animation: _pageMotion,
-        builder: (context, child) {
-          final value = Curves.easeOutCubic.transform(_pageMotion.value);
-          return Opacity(
-            opacity: .65 + value * .35,
-            child: Transform.translate(
-              offset: Offset(0, (1 - value) * 12),
-              child: child,
-            ),
-          );
-        },
-        child: IndexedStack(index: _currentIndex, children: _screens),
-      ),
+      body: MotionTabs(index: _currentIndex, children: _screens),
       currentIndex: _currentIndex,
-      onTab: (index) {
-        if (index == 2) return; // Add tab handled below
-        if (index == _currentIndex) return;
-        setState(() => _currentIndex = index);
-        if (MediaQuery.disableAnimationsOf(context)) {
-          _pageMotion.value = 1;
-        } else {
-          _pageMotion.forward(from: 0);
-        }
-      },
+      onTab: _selectTab,
       onAdd: () => showQuickExpenseEntry(context),
     );
   }
@@ -317,4 +348,3 @@ class _DebugBlankTab extends StatelessWidget {
     );
   }
 }
-

@@ -14,7 +14,8 @@ const String supabaseAnonKey =
 class AppColors {
   AppColors._();
 
-  // ── Brand — Electric Violet → Sky Cyan (unchanged, used by all themes) ──
+  // ── Brand — Kharchu violet ──
+  static const Color setupSeed = Color(0xFF7652D2);
   static const Color primaryStart = Color(0xFFB18AFF);
   static const Color primaryMid = Color(0xFF8B3DFF);
   static const Color primaryEnd = Color(0xFFD1B8FF);
@@ -182,7 +183,9 @@ class AppSpacing {
 class AppStrings {
   AppStrings._();
 
-  static const String appName = 'ExpenseAI';
+  static const String appName = 'Kharchu';
+  static const String appMarkAsset =
+      'assets/icon/kharchu_mark.png';
   static const String tagline = 'Smart spending, smarter saving';
   static const String currency = '₹';
 }

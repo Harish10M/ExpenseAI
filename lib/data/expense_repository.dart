@@ -9,6 +9,14 @@ import 'local/app_database.dart';
 import 'local/legacy_expense_migrator.dart';
 import '../domain/sync/retry_policy.dart';
 import '../services/secure_legacy_preferences.dart';
+import '../services/transaction_sms_service.dart';
+
+typedef PaymentCapture = ({
+  Expense expense,
+  String eventId,
+  String? referenceKey,
+  bool allowPossibleDuplicate,
+});
 
 /// Owns one account handle. All mutations and snapshots are serialized.
 class ExpenseRepository {
@@ -93,7 +101,7 @@ class ExpenseRepository {
         .insertOnConflictUpdate(
           LocalTransactionsCompanion.insert(
             id: expense.id,
-            amountPaise: expenseAmountPaise(expense.amount),
+            amountPaise: expenseAmountPaise(expense.grossAmount),
             payload: jsonEncode(expense.toJson()),
             serverRevision: Value(
               fromServer
@@ -137,39 +145,7 @@ class ExpenseRepository {
         )..where((r) => r.eventId.equals(eventId))).getSingleOrNull();
         if (prior != null) return;
       }
-      if (expense != null) {
-        await _put(expense);
-      } else {
-        await (database.update(
-          database.localTransactions,
-        )..where((r) => r.id.equals(id))).write(
-          LocalTransactionsCompanion(deletedAt: Value(DateTime.now().toUtc())),
-        );
-      }
-      final last =
-          await (database.select(database.localOutbox)
-                ..orderBy([(r) => OrderingTerm.desc(r.sequence)])
-                ..limit(1))
-              .getSingleOrNull();
-      final operation = ExpenseSyncOperation(
-        id: const Uuid().v4(),
-        type: expense == null
-            ? ExpenseSyncOperationType.delete
-            : ExpenseSyncOperationType.upsert,
-        expenseId: id,
-        expense: expense,
-        queuedAt: DateTime.now().toUtc(),
-      );
-      await database
-          .into(database.localOutbox)
-          .insert(
-            LocalOutboxCompanion.insert(
-              id: operation.id,
-              expenseId: id,
-              payload: jsonEncode(operation.toJson()),
-              sequence: (last?.sequence ?? -1) + 1,
-            ),
-          );
+      await _writeMutation(id, expense);
       if (eventId != null)
         await database
             .into(database.captureReceipts)
@@ -183,6 +159,108 @@ class ExpenseRepository {
     generation++;
     return _snapshot();
   });
+
+  /// Checks the same ledger snapshot for live capture and SMS import, so a
+  /// notification arriving during an import cannot insert the same payment.
+  Future<({ExpenseLocalState state, Set<String> addedIds})> capturePayments(
+    List<PaymentCapture> captures,
+  ) => _serial(() async {
+    final addedIds = <String>{};
+    await database.transaction(() async {
+      final existing = (await _snapshot()).expenses;
+      for (final capture in captures) {
+        final expense = capture.expense;
+        final reference = capture.referenceKey;
+        if (await _captureReceipt(capture.eventId) != null ||
+            (reference != null &&
+                await _captureReceipt('payment:$reference') != null)) {
+          continue;
+        }
+
+        if (!capture.allowPossibleDuplicate &&
+            await _hasNearbyPayment(existing, expense, reference)) {
+          continue;
+        }
+
+        await _writeMutation(expense.id, expense);
+        await _recordCapture(capture.eventId, 'saved');
+        if (reference != null) {
+          await _recordCapture('payment:$reference', 'saved');
+          await _recordCapture('payment-of:${expense.id}', reference);
+        }
+        existing.add(expense);
+        addedIds.add(expense.id);
+      }
+    });
+    if (addedIds.isNotEmpty) generation++;
+    return (state: await _snapshot(), addedIds: addedIds);
+  });
+
+  Future<bool> _hasNearbyPayment(
+    List<Expense> existing,
+    Expense candidate,
+    String? reference,
+  ) async {
+    for (final prior in existing) {
+      if (!TransactionMessage.matchesNearby(prior, candidate)) continue;
+      final priorReference = reference == null
+          ? null
+          : await _captureReceipt('payment-of:${prior.id}');
+      if (priorReference == null || priorReference == reference) return true;
+    }
+    return false;
+  }
+
+  Future<String?> _captureReceipt(String eventId) async {
+    final receipt = await (database.select(
+      database.captureReceipts,
+    )..where((receipt) => receipt.eventId.equals(eventId))).getSingleOrNull();
+    return receipt?.outcome;
+  }
+
+  Future<void> _recordCapture(String eventId, String outcome) async {
+    await database
+        .into(database.captureReceipts)
+        .insert(
+          CaptureReceiptsCompanion.insert(eventId: eventId, outcome: outcome),
+        );
+  }
+
+  Future<void> _writeMutation(String id, Expense? expense) async {
+    if (expense != null) {
+      await _put(expense);
+    } else {
+      await (database.update(
+        database.localTransactions,
+      )..where((r) => r.id.equals(id))).write(
+        LocalTransactionsCompanion(deletedAt: Value(DateTime.now().toUtc())),
+      );
+    }
+    final last =
+        await (database.select(database.localOutbox)
+              ..orderBy([(r) => OrderingTerm.desc(r.sequence)])
+              ..limit(1))
+            .getSingleOrNull();
+    final operation = ExpenseSyncOperation(
+      id: const Uuid().v4(),
+      type: expense == null
+          ? ExpenseSyncOperationType.delete
+          : ExpenseSyncOperationType.upsert,
+      expenseId: id,
+      expense: expense,
+      queuedAt: DateTime.now().toUtc(),
+    );
+    await database
+        .into(database.localOutbox)
+        .insert(
+          LocalOutboxCompanion.insert(
+            id: operation.id,
+            expenseId: id,
+            payload: jsonEncode(operation.toJson()),
+            sequence: (last?.sequence ?? -1) + 1,
+          ),
+        );
+  }
 
   /// An old acknowledgement never overwrites a newer local edit.
   Future<ExpenseLocalState> acknowledge(

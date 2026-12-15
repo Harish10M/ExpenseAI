@@ -1,3 +1,5 @@
+import 'plan_screen.dart';
+import '../utils/motion.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/settings_provider.dart';
@@ -9,10 +11,11 @@ import '../services/csv_export_service.dart';
 import '../services/pdf_report_service.dart';
 import '../services/supabase_service.dart';
 import '../services/diagnostics_service.dart';
-import '../utils/constants.dart';
+import '../utils/formatters.dart';
+import '../utils/transitions.dart';
 import 'budget_screen.dart';
-import 'categories_screen.dart';
 import 'lock_screen.dart';
+import 'transaction_sms_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -23,11 +26,11 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _isExporting = false;
-  bool _isExportingPdf = false;
+
   bool _isSigningOut = false;
 
   Future<void> _generatePdfReport() async {
-    setState(() => _isExportingPdf = true);
+    setState(() => _isExporting = true);
     try {
       final expenses = context.read<ExpenseProvider>().expenses;
       if (expenses.isEmpty) {
@@ -47,7 +50,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } catch (e) {
       if (mounted) _showSnack('PDF failed: $e', isError: true);
     } finally {
-      if (mounted) setState(() => _isExportingPdf = false);
+      if (mounted) setState(() => _isExporting = false);
     }
   }
 
@@ -69,811 +72,550 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _signOut() async {
+    final pending = context.read<ExpenseProvider>().pendingSyncCount > 0;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) {
-        final cs = Theme.of(ctx).colorScheme;
-        return AlertDialog(
-          backgroundColor: cs.surface,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Text('Sign out?',
-              style: TextStyle(
-                  color: cs.onSurface,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w700)),
-          content: Text(context.read<ExpenseProvider>().pendingSyncCount > 0
+      builder: (ctx) => AlertDialog(
+        title: const Text('Sign out?'),
+        content: Text(
+          pending
               ? 'Some changes are only saved on this device. They will stay encrypted here until you sign back into this account. Uninstalling may lose them.'
-              : 'You will be returned to the login screen.',
-              style: TextStyle(
-                  color: cs.onSurface.withOpacity(0.6), fontSize: 13)),
-          actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-          actions: [
-            Row(children: [
-              Expanded(
-                child: TextButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  style: TextButton.styleFrom(
-                    backgroundColor: cs.onSurface.withOpacity(0.08),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                  ),
-                  child: Text('Cancel',
-                      style: TextStyle(
-                          color: cs.onSurface.withOpacity(0.6),
-                          fontWeight: FontWeight.w600)),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: TextButton(
-                  onPressed: () => Navigator.pop(ctx, true),
-                  style: TextButton.styleFrom(
-                    backgroundColor: AppColors.accent.withOpacity(0.15),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                  ),
-                  child: const Text('Sign out',
-                      style: TextStyle(
-                          color: AppColors.accent,
-                          fontWeight: FontWeight.w700)),
-                ),
-              ),
-            ]),
-          ],
-        );
-      },
+              : 'You’ll return to the sign-in screen.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(ctx).colorScheme.error,
+            ),
+            child: const Text('Sign out'),
+          ),
+        ],
+      ),
     );
-
-    if (confirmed != true) return;
+    if (!mounted || confirmed != true) return;
     setState(() => _isSigningOut = true);
     try {
       await SupabaseService.client.auth.signOut();
     } catch (_) {
+      if (mounted)
+        _showSnack('Could not sign out. Please try again.', isError: true);
     } finally {
       if (mounted) setState(() => _isSigningOut = false);
     }
   }
 
-  void _showSnack(String msg, {bool isError = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg, style: const TextStyle(fontWeight: FontWeight.w500)),
-      backgroundColor: isError ? AppColors.accent : AppColors.success,
-      behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      margin: const EdgeInsets.all(16),
-    ));
+  void _showSnack(String message, {bool isError = false}) {
+    final cs = Theme.of(context).colorScheme;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          message,
+          style: TextStyle(
+            color: isError ? cs.onErrorContainer : cs.onInverseSurface,
+          ),
+        ),
+        backgroundColor: isError ? cs.errorContainer : cs.inverseSurface,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _chooseCurrency(SettingsProvider settings) async {
+    final symbol = await _choose(
+      context,
+      'Currency',
+      settings.currencySymbol,
+      {
+        for (final currency in SettingsProvider.currencies)
+          currency['symbol']!: '${currency['name']} · ${currency['symbol']}',
+      },
+      note: 'Changes the symbol only. Amounts are not converted.',
+    );
+    if (mounted && symbol != null) await settings.setCurrency(symbol);
+  }
+
+  Future<void> _chooseTheme(ThemeProvider theme) async {
+    final selection = await _choose(
+      context,
+      'Appearance',
+      theme.isDark ? AppThemeId.dark : AppThemeId.light,
+      const {AppThemeId.light: 'Light', AppThemeId.dark: 'Dark'},
+    );
+    if (mounted && selection != null) theme.setTheme(selection);
+  }
+
+  Future<void> _export() async {
+    final selection = await _sheet<String>(context, 'Export data', [
+      ListTile(
+        leading: const Icon(Icons.picture_as_pdf_outlined),
+        title: const Text('Monthly PDF report'),
+        subtitle: const Text('Share this month’s report'),
+        onTap: () => Navigator.pop(context, 'pdf'),
+      ),
+      ListTile(
+        leading: const Icon(Icons.table_view_outlined),
+        title: const Text('Save CSV file'),
+        subtitle: const Text('All transactions'),
+        onTap: () => Navigator.pop(context, 'csv'),
+      ),
+    ]);
+    if (!mounted) return;
+    if (selection == 'pdf') await _generatePdfReport();
+    if (selection == 'csv') await _exportCsv();
   }
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final settings = context.watch<SettingsProvider>();
-    final themeProvider = context.watch<ThemeProvider>();
+    final theme = context.watch<ThemeProvider>();
+    final lock = context.watch<AppLockProvider>();
+    final budgets = context.watch<BudgetProvider>();
+    final plan = context.watch<ExpenseProvider>().plan;
+    final limit =
+        plan != null && (plan.payday != 1 || budgets.totalMonthlyBudget == 0)
+        ? plan.limit / 100
+        : budgets.totalMonthlyBudget;
+    final capture = context.select(
+      (ExpenseProvider p) => p.hasNotificationPermission,
+    );
 
+    final cs = Theme.of(context).colorScheme;
+    final symbol = settings.currencySymbol;
+    final currency = SettingsProvider.currencies.firstWhere(
+      (c) => c['symbol'] == symbol,
+      orElse: () => {'name': symbol},
+    );
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: cs.surface,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: cs.outline.withOpacity(0.4)),
-            ),
-            child: Icon(Icons.arrow_back_ios_new_rounded,
-                color: cs.onSurface.withOpacity(0.6), size: 14),
-          ),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Text('Settings',
-            style: TextStyle(
-                color: cs.onSurface,
-                fontSize: 17,
-                fontWeight: FontWeight.w700)),
-      ),
-      body: ListView(
-        physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
-        children: [
-          // ── Appearance ──────────────────────────────────────────────────
-          _buildSectionHeader('Appearance', cs),
-          _buildCard(
-            cs,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.palette_outlined,
-                          color: AppColors.primaryStart, size: 20),
-                      const SizedBox(width: 10),
-                      Text(
-                        'App Theme',
-                        style: TextStyle(
-                          color: cs.onSurface,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      _buildThemeTile(
-                        id: AppThemeId.light,
-                        label: 'Light',
-                        icon: Icons.light_mode_rounded,
-                        bgColor: AppColors.lightBackground,
-                        iconColor: AppColors.primaryStart,
-                        textColor: AppColors.lightText,
-                        themeProvider: themeProvider,
-                        cs: cs,
-                      ),
-                      const SizedBox(width: 12),
-                      _buildThemeTile(
-                        id: AppThemeId.dark,
-                        label: 'Dark',
-                        icon: Icons.dark_mode_rounded,
-                        bgColor: AppColors.background,
-                        iconColor: AppColors.primaryStart,
-                        textColor: Colors.white,
-                        themeProvider: themeProvider,
-                        cs: cs,
-                      ),
-                    ],
-                  ),
-                ],
+      appBar: AppBar(title: const Text('Settings')),
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
+          children: [
+            _Section('Spending', [
+              _Row(
+                Icons.account_balance_wallet_outlined,
+                'Budget & savings',
+                value: budgets.isLoading
+                    ? 'Loading…'
+                    : budgets.loadError != null && limit <= 0
+                    ? 'Unavailable'
+                    : limit > 0
+                    ? CurrencyFormatter.formatPrecise(limit)
+                    : 'Set limit',
+                onTap: () => Navigator.push(
+                  context,
+                  sharedAxisRoute(const BudgetScreen()),
+                ),
+              ),
+              _Row(
+                Icons.event_note_outlined,
+                'Bills & subscriptions',
+                onTap: () => Navigator.push(
+                  context,
+                  sharedAxisRoute(const PlanScreen()),
+                ),
+              ),
+              _Row(
+                Icons.rule_outlined,
+                'Merchant rules',
+                onTap: () => Navigator.push(
+                  context,
+                  sharedAxisRoute(const PlanScreen(section: PlanSection.rules)),
+                ),
+              ),
+              _Row(
+                Icons.payments_outlined,
+                'Currency',
+                value: '${currency['name']} · $symbol',
+                onTap: () => _chooseCurrency(settings),
+              ),
+              _Row(
+                Icons.receipt_long_outlined,
+                'Capture & SMS',
+                value: capture ? 'On' : 'Off',
+                onTap: () => Navigator.push(
+                  context,
+                  sharedAxisRoute(const CaptureScreen()),
+                ),
+              ),
+              _Row(
+                Icons.ios_share_rounded,
+                'Export data',
+                busy: _isExporting,
+                onTap: _isExporting ? null : _export,
+              ),
+            ]),
+            _Section('Preferences', [
+              _Row(
+                Icons.contrast_rounded,
+                'Appearance',
+                value: theme.isDark ? 'Dark' : 'Light',
+                onTap: () => _chooseTheme(theme),
+              ),
+              _Row(
+                Icons.notifications_none_rounded,
+                'Daily reminder',
+                subtitle: '8 PM',
+                toggle: lock.dailyReminderEnabled,
+                onToggle: lock.setDailyReminder,
+              ),
+              _Row(
+                Icons.lock_outline_rounded,
+                'Privacy & app lock',
+                onTap: () => Navigator.push(
+                  context,
+                  sharedAxisRoute(const _PrivacyScreen()),
+                ),
+              ),
+            ]),
+            const SizedBox(height: 20),
+            Center(
+              child: TextButton.icon(
+                onPressed: _isSigningOut ? null : _signOut,
+                style: TextButton.styleFrom(foregroundColor: cs.error),
+                icon: const Icon(Icons.logout_rounded, size: 20),
+                label: Text(_isSigningOut ? 'Signing out…' : 'Sign out'),
               ),
             ),
-          ),
-          const SizedBox(height: 20),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
-          // ── Currency ────────────────────────────────────────────────────
-          _buildSectionHeader('Currency', cs),
-          _buildCard(
-            cs,
-            child: Column(
-              children: SettingsProvider.currencies.asMap().entries.map((e) {
-                final idx = e.key;
-                final c = e.value;
-                final selected = c['symbol'] == settings.currencySymbol;
-                final isLast = idx == SettingsProvider.currencies.length - 1;
-                return Column(
-                  children: [
-                    InkWell(
-                      onTap: () => settings.setCurrency(c['symbol']!),
-                      borderRadius: BorderRadius.circular(12),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 14),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 40,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                color: selected
-                                    ? AppColors.primaryStart.withOpacity(0.15)
-                                    : cs.onSurface.withOpacity(0.06),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Center(
-                                child: Text(
-                                  c['symbol']!,
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w700,
-                                    color: selected
-                                        ? AppColors.primaryStart
-                                        : cs.onSurface.withOpacity(0.6),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(c['name']!,
-                                      style: TextStyle(
-                                          color: cs.onSurface,
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w600)),
-                                  Text(c['symbol']!,
-                                      style: TextStyle(
-                                          color: cs.onSurface.withOpacity(0.4),
-                                          fontSize: 12)),
-                                ],
-                              ),
-                            ),
-                            if (selected)
-                              Container(
-                                width: 22,
-                                height: 22,
-                                decoration: BoxDecoration(
-                                  color: AppColors.primaryStart,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(Icons.check_rounded,
-                                    color: Colors.white, size: 13),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    if (!isLast)
-                      Divider(
-                          height: 1,
-                          color: cs.outline.withOpacity(0.15),
-                          indent: 70),
-                  ],
-                );
-              }).toList(),
+class CaptureScreen extends StatelessWidget {
+  const CaptureScreen({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final expenses = context.watch<ExpenseProvider>();
+    return Scaffold(
+      appBar: AppBar(title: const Text('Capture & SMS')),
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          children: [
+            if (expenses.captureError case final message?) ...[
+              _Hint(message),
+              TextButton.icon(
+                onPressed: expenses.isLoading ? null : expenses.loadData,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Retry capture setup'),
+              ),
+            ],
+            _Section('New payments', [
+              _Row(
+                Icons.notifications_none_rounded,
+                'Notification access',
+                value: expenses.hasNotificationPermission ? 'On' : 'Off',
+                onTap: expenses.requestNotificationPermission,
+                external: true,
+              ),
+            ]),
+            const _Hint(
+              'Manage access in Android settings to record payments from bank and UPI notifications.',
             ),
-          ),
-          const SizedBox(height: 20),
-
-          // ── Categories ──────────────────────────────────────────────────
-          _buildSectionHeader('Categories', cs),
-          _buildCard(
-            cs,
-            child: _buildNavRow(
-              icon: Icons.donut_large_rounded,
-              iconColor: AppColors.primaryEnd,
-              title: 'Manage Categories',
-              subtitle: 'Add or remove custom categories',
-              cs: cs,
-              onTap: () => Navigator.push(context,
-                  MaterialPageRoute(builder: (_) => const CategoriesScreen())),
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          // ── Security ────────────────────────────────────────────────────
-          _buildSectionHeader('Security', cs),
-          _buildCard(
-            cs,
-            child: Column(
-              children: [
-                Consumer<AppLockProvider>(
-                  builder: (context, lockProvider, _) => _buildToggleRow(
-                    icon: Icons.lock_rounded,
-                    iconColor: AppColors.primaryEnd,
-                    title: 'App Lock',
-                    subtitle: lockProvider.isEnabled
-                        ? 'Lock active — ${lockProvider.timeoutMinutes == 0 ? "Always" : "${lockProvider.timeoutMinutes} min timeout"}'
-                        : 'Protect app with biometric / PIN',
-                    cs: cs,
-                    trailing: Switch(
-                      value: lockProvider.isEnabled,
-                      onChanged: (v) async {
-                        if (v && !await lockProvider.hasPin()) {
-                          final result = await Navigator.push<bool>(
-                            context,
-                            MaterialPageRoute(
-                                builder: (_) => const PinSetupScreen()),
-                          );
-                          if (result == true) lockProvider.setEnabled(true);
-                        } else {
-                          lockProvider.setEnabled(v);
-                        }
-                      },
-                      activeColor: AppColors.primaryStart,
-                    ),
-                  ),
+            _Section('Missed payments', [
+              _Row(
+                Icons.sms_outlined,
+                'Import transaction SMS',
+                onTap: () => Navigator.push(
+                  context,
+                  sharedAxisRoute(const TransactionSmsScreen()),
                 ),
-                Consumer<AppLockProvider>(
-                  builder: (context, lockProvider, _) {
-                    if (!lockProvider.isEnabled) return const SizedBox.shrink();
-                    return Column(
-                      children: [
-                        Divider(
-                            height: 1,
-                            color: cs.outline.withOpacity(0.15),
-                            indent: 70),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 12),
-                          child: Row(
-                            children: [
-                              const SizedBox(width: 54),
-                              Expanded(
-                                child: Text('Lock after',
-                                    style: TextStyle(
-                                        color: cs.onSurface.withOpacity(0.6),
-                                        fontSize: 13)),
-                              ),
-                              DropdownButton<int>(
-                                value: lockProvider.timeoutMinutes,
-                                dropdownColor: cs.surface,
-                                underline: const SizedBox(),
-                                items: const [
-                                  DropdownMenuItem(
-                                      value: 0, child: Text('Always')),
-                                  DropdownMenuItem(
-                                      value: 1, child: Text('1 min')),
-                                  DropdownMenuItem(
-                                      value: 5, child: Text('5 min')),
-                                  DropdownMenuItem(
-                                      value: 15, child: Text('15 min')),
-                                ],
-                                onChanged: (v) {
-                                  if (v != null)
-                                    lockProvider.setTimeoutMinutes(v);
-                                },
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+              ),
+            ]),
+            const _Hint('Review messages and choose which payments to add.'),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PrivacyScreen extends StatefulWidget {
+  const _PrivacyScreen();
+  @override
+  State<_PrivacyScreen> createState() => _PrivacyScreenState();
+}
+
+class _PrivacyScreenState extends State<_PrivacyScreen> {
+  bool _busy = false;
+  Future<void> _lock(bool enabled) async {
+    final lock = context.read<AppLockProvider>();
+    setState(() => _busy = true);
+    try {
+      if (enabled && !await lock.hasPin()) {
+        if (!mounted) return;
+        final created = await Navigator.push(
+          context,
+          sharedAxisRoute<bool>(const PinSetupScreen()),
+        );
+        if (!mounted || created != true) return;
+      }
+      await lock.setEnabled(enabled);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lock = context.watch<AppLockProvider>();
+    const delays = {
+      0: 'Immediately',
+      1: '1 minute',
+      5: '5 minutes',
+      15: '15 minutes',
+    };
+    return Scaffold(
+      appBar: AppBar(title: const Text('Privacy & app lock')),
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
+          children: [
+            _Section('Security', [
+              _Row(
+                Icons.lock_outline_rounded,
+                'App lock',
+                toggle: lock.isEnabled,
+                onToggle: _busy ? null : _lock,
+              ),
+              if (lock.isEnabled)
+                _Row(
+                  Icons.schedule_outlined,
+                  'Lock after',
+                  value: delays[lock.timeoutMinutes],
+                  onTap: () async {
+                    final value = await _choose(
+                      context,
+                      'Lock after',
+                      lock.timeoutMinutes,
+                      delays,
                     );
+                    if (mounted && value != null)
+                      await lock.setTimeoutMinutes(value);
                   },
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          // ── Budgets ─────────────────────────────────────────────────────
-          _buildSectionHeader('Budgets', cs),
-          _buildCard(
-            cs,
-            child: InkWell(
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const BudgetScreen()),
+            ]),
+            const _Hint('Use a PIN or available biometrics to unlock Kharchu.'),
+            _Section('Diagnostics', [
+              _Row(
+                Icons.bug_report_outlined,
+                'Share diagnostics',
+                toggle: DiagnosticsService.enabled,
+                onToggle: (value) async {
+                  await DiagnosticsService.setEnabled(value);
+                  if (mounted) setState(() {});
+                },
               ),
-              borderRadius: BorderRadius.circular(12),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryStart.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(Icons.savings_rounded,
-                          color: AppColors.primaryStart, size: 20),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Monthly Budgets',
-                              style: TextStyle(
-                                  color: cs.onSurface,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600)),
-                          Text('Set limits per category',
-                              style: TextStyle(
-                                  color: cs.onSurface.withOpacity(0.4),
-                                  fontSize: 12)),
-                        ],
-                      ),
-                    ),
-                    Icon(Icons.arrow_forward_ios_rounded,
-                        size: 14, color: cs.onSurface.withOpacity(0.3)),
-                  ],
-                ),
-              ),
+            ]),
+            const _Hint(
+              'Optional reports send error categories and app and device information to Firebase. They exclude expense details, notification text and account IDs.',
             ),
-          ),
-          const SizedBox(height: 20),
-
-          // ── Notifications ───────────────────────────────────────────────
-          _buildSectionHeader('Notifications', cs),
-          _buildCard(
-            cs,
-            child: Consumer<AppLockProvider>(
-              builder: (context, lockProvider, _) => _buildToggleRow(
-                icon: Icons.notifications_outlined,
-                iconColor: const Color(0xFFF59E0B),
-                title: 'Daily Reminder',
-                subtitle: 'Remind to log expenses at 8 PM',
-                cs: cs,
-                trailing: Switch(
-                  value: lockProvider.dailyReminderEnabled,
-                  onChanged: (v) => lockProvider.setDailyReminder(v),
-                  activeColor: AppColors.primaryStart,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          // ── Data ────────────────────────────────────────────────────────
-          _buildSectionHeader('Data', cs),
-          _buildCard(
-            cs,
-            child: Column(
-              children: [
-                InkWell(
-                  onTap: _isExportingPdf ? null : _generatePdfReport,
-                  borderRadius: BorderRadius.circular(12),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 14),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: AppColors.primaryStart.withOpacity(0.12),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(Icons.picture_as_pdf_rounded,
-                              color: AppColors.primaryStart, size: 20),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Monthly PDF Report',
-                                  style: TextStyle(
-                                      color: cs.onSurface,
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600)),
-                              Text('Generate & share this month\'s report',
-                                  style: TextStyle(
-                                      color: cs.onSurface.withOpacity(0.4),
-                                      fontSize: 12)),
-                            ],
-                          ),
-                        ),
-                        if (_isExportingPdf)
-                          SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: cs.onSurface.withOpacity(0.4)),
-                          )
-                        else
-                          Icon(Icons.arrow_forward_ios_rounded,
-                              size: 14, color: cs.onSurface.withOpacity(0.3)),
-                      ],
-                    ),
-                  ),
-                ),
-                Divider(
-                    height: 1, color: cs.outline.withOpacity(0.15), indent: 70),
-                InkWell(
-                  onTap: _isExporting ? null : _exportCsv,
-                  borderRadius: BorderRadius.circular(12),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 14),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF10B981).withOpacity(0.12),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(Icons.file_download_outlined,
-                              color: Color(0xFF10B981), size: 20),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Export to CSV',
-                                  style: TextStyle(
-                                      color: cs.onSurface,
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600)),
-                              Text('Download all transactions',
-                                  style: TextStyle(
-                                      color: cs.onSurface.withOpacity(0.4),
-                                      fontSize: 12)),
-                            ],
-                          ),
-                        ),
-                        if (_isExporting)
-                          SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: cs.onSurface.withOpacity(0.4)),
-                          )
-                        else
-                          Icon(Icons.arrow_forward_ios_rounded,
-                              size: 14, color: cs.onSurface.withOpacity(0.3)),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          // ── Account ─────────────────────────────────────────────────────
-          SwitchListTile(
-            title: const Text('Share reliability diagnostics'),
-            subtitle: const Text('Optional error categories and app/device metadata via Firebase. No expense details, notification text, or account IDs.'),
-            value: DiagnosticsService.enabled,
-            onChanged: (value) async {
-              await DiagnosticsService.setEnabled(value);
-              if (mounted) setState(() {});
-            },
-          ),
-          _buildSectionHeader('Account', cs),
-          _buildCard(
-            cs,
-            child: InkWell(
-              onTap: _isSigningOut ? null : _signOut,
-              borderRadius: BorderRadius.circular(12),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: AppColors.accent.withOpacity(0.12),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(Icons.logout_rounded,
-                          color: AppColors.accent, size: 20),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('Sign Out',
-                              style: TextStyle(
-                                  color: AppColors.accent,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600)),
-                          Text('Return to login screen',
-                              style: TextStyle(
-                                  color: cs.onSurface.withOpacity(0.4),
-                                  fontSize: 12)),
-                        ],
-                      ),
-                    ),
-                    if (_isSigningOut)
-                      SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: AppColors.accent),
-                      )
-                    else
-                      Icon(Icons.arrow_forward_ios_rounded,
-                          size: 14, color: cs.onSurface.withOpacity(0.3)),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ── Helpers ─────────────────────────────────────────────────────────────
-
-  Widget _buildThemeTile({
-    required AppThemeId id,
-    required String label,
-    required IconData icon,
-    required Color bgColor,
-    required Color iconColor,
-    required Color textColor,
-    required ThemeProvider themeProvider,
-    required ColorScheme cs,
-  }) {
-    final isSelected = themeProvider.themeId == id;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () => themeProvider.setTheme(id),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeInOut,
-          height: 90,
-          decoration: BoxDecoration(
-            color: bgColor,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: isSelected
-                  ? AppColors.primaryStart
-                  : cs.outline.withOpacity(0.15),
-              width: isSelected ? 2 : 1,
-            ),
-            boxShadow: isSelected
-                ? [
-                    BoxShadow(
-                      color: AppColors.primaryStart.withOpacity(0.25),
-                      blurRadius: 10,
-                      offset: const Offset(0, 4),
-                    )
-                  ]
-                : [],
-          ),
-          child: Stack(
-            children: [
-              Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(icon, color: iconColor, size: 26),
-                    const SizedBox(height: 8),
-                    Text(
-                      label,
-                      style: TextStyle(
-                        color: textColor,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (isSelected)
-                Positioned(
-                  top: 8,
-                  right: 8,
-                  child: Container(
-                    width: 18,
-                    height: 18,
-                    decoration: const BoxDecoration(
-                      color: AppColors.primaryStart,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.check_rounded,
-                      color: Colors.white,
-                      size: 11,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSectionHeader(String title, ColorScheme cs) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 10, top: 4),
-      child: Text(
-        title.toUpperCase(),
-        style: TextStyle(
-          color: cs.onSurface.withOpacity(0.4),
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 1.2,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCard(ColorScheme cs, {required Widget child}) {
-    return Container(
-      decoration: BoxDecoration(
-        color: cs.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: cs.outline.withOpacity(0.15)),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: child,
-    );
-  }
-
-  Widget _buildToggleRow({
-    required IconData icon,
-    required Color iconColor,
-    required String title,
-    required String subtitle,
-    required ColorScheme cs,
-    required Widget trailing,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: iconColor.withOpacity(0.12),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(icon, color: iconColor, size: 20),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title,
-                    style: TextStyle(
-                        color: cs.onSurface,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600)),
-                Text(subtitle,
-                    style: TextStyle(
-                        color: cs.onSurface.withOpacity(0.4), fontSize: 12)),
-              ],
-            ),
-          ),
-          trailing,
-        ],
-      ),
-    );
-  }
-
-  Widget _buildNavRow({
-    required IconData icon,
-    required Color iconColor,
-    required String title,
-    required String subtitle,
-    required ColorScheme cs,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        child: Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: iconColor.withOpacity(0.12),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(icon, color: iconColor, size: 20),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title,
-                      style: TextStyle(
-                          color: cs.onSurface,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600)),
-                  Text(subtitle,
-                      style: TextStyle(
-                          color: cs.onSurface.withOpacity(0.4), fontSize: 12)),
-                ],
-              ),
-            ),
-            Icon(Icons.arrow_forward_ios_rounded,
-                size: 14, color: cs.onSurface.withOpacity(0.3)),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+Future<T?> _sheet<T>(BuildContext context, String title, List<Widget> items) =>
+    showModalBottomSheet<T>(
+      context: context,
+      sheetAnimationStyle: AppMotion.sheet(context),
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Text(title, style: Theme.of(ctx).textTheme.titleLarge),
+            ),
+            ...items,
+          ],
+        ),
+      ),
+    );
+
+Future<T?> _choose<T>(
+  BuildContext context,
+  String title,
+  T current,
+  Map<T, String> options, {
+  String? note,
+}) => _sheet<T>(context, title, [
+  for (final entry in options.entries)
+    ListTile(
+      title: Text(entry.value),
+      selected: entry.key == current,
+      trailing: entry.key == current ? const Icon(Icons.check_rounded) : null,
+      onTap: () => Navigator.pop(context, entry.key),
+    ),
+  if (note != null) _Hint(note),
+]);
+
+class _Hint extends StatelessWidget {
+  const _Hint(this.text);
+  final String text;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+    child: Text(
+      text,
+      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+    ),
+  );
+}
+
+class _Section extends StatelessWidget {
+  const _Section(this.title, this.items);
+  final String title;
+  final List<Widget> items;
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(6, 20, 6, 10),
+          child: Semantics(
+            header: true,
+            child: Text(
+              title,
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: theme.colorScheme.primary,
+              ),
+            ),
+          ),
+        ),
+        Material(
+          color: theme.colorScheme.surface,
+          borderRadius: BorderRadius.circular(20),
+          clipBehavior: Clip.antiAlias,
+          child: AnimatedSize(
+            duration: AppMotion.duration(context, AppMotion.exit),
+            curve: AppMotion.curve,
+            alignment: Alignment.topCenter,
+            child: Column(
+              children: [
+                for (final (i, item) in items.indexed) ...[
+                  if (i > 0)
+                    const Divider(indent: 52, endIndent: 16, height: 1),
+                  item,
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Row extends StatelessWidget {
+  const _Row(
+    this.icon,
+    this.title, {
+    this.value,
+    this.subtitle,
+    this.toggle,
+    this.onToggle,
+    this.onTap,
+    this.external = false,
+    this.busy = false,
+  });
+  final IconData icon;
+  final String title;
+  final String? value, subtitle;
+  final bool? toggle;
+  final ValueChanged<bool>? onToggle;
+  final VoidCallback? onTap;
+  final bool external, busy;
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final stacked =
+        MediaQuery.sizeOf(context).width < 370 ||
+        MediaQuery.textScalerOf(context).scale(14) > 16 ||
+        (value?.length ?? 0) > 12;
+    final detail = subtitle ?? (stacked ? value : null);
+    return MergeSemantics(
+      child: InkWell(
+        onTap: toggle == null
+            ? onTap
+            : onToggle == null
+            ? null
+            : () => onToggle!(!toggle!),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 61),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
+            child: Row(
+              children: [
+                Icon(icon, size: 21, color: cs.onSurfaceVariant),
+                const SizedBox(width: 15),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: theme.textTheme.bodyLarge),
+                      if (detail != null)
+                        Text(
+                          detail,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                if (busy)
+                  const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                else if (toggle != null)
+                  Switch(value: toggle!, onChanged: onToggle)
+                else ...[
+                  if (!stacked && value != null)
+                    Text(
+                      value!,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    external
+                        ? Icons.open_in_new_rounded
+                        : Icons.chevron_right_rounded,
+                    size: external ? 18 : 20,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ],
+              ],
+            ),
+          ),
         ),
       ),
     );

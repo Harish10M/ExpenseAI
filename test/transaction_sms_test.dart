@@ -1,0 +1,189 @@
+import 'package:expense_tracker/providers/expense_provider.dart';
+import 'package:expense_tracker/screens/transaction_sms_screen.dart';
+import 'package:expense_tracker/services/transaction_sms_service.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  final date = DateTime(2026, 12, 10, 14);
+  const payment =
+      'INR 249.50 debited from A/c X4321 towards Corner Cafe on 10-Dec. UPI Ref 123456789012';
+
+  test(
+    'Reads a debit and hashes its payment reference for cross-source matching',
+    () {
+      final sms = TransactionMessage.parse(
+        body: payment,
+        date: date,
+        inboxId: '13',
+      );
+      expect(sms?.payment.amount, 249.5);
+      expect(sms?.payment.merchant, 'Corner Cafe');
+      expect(sms?.referenceKey, isNotNull);
+      expect(
+        sms?.referenceKey,
+        TransactionMessage.referenceFor('Paid INR 249.50, UTR: 123456789012'),
+      );
+      expect(sms?.eventId, isNot(contains('4321')));
+    },
+  );
+
+  test('Similar SMS alerts respect references and the five minute window', () {
+    final first = TransactionMessage.parse(body: payment, date: date)!;
+    TransactionMessage alert(int minutes, String? reference) =>
+        TransactionMessage.parse(
+          body: payment.replaceFirst('UPI Ref 123456789012', reference ?? ''),
+          date: date.add(Duration(minutes: minutes)),
+        )!;
+    expect(first.resembles(alert(5, null)), isTrue);
+    expect(first.resembles(alert(6, null)), isFalse);
+    expect(first.resembles(alert(1, 'UPI Ref 123456789013')), isFalse);
+  });
+  test('Rejects verification codes, unsuccessful debits, and credits', () {
+    for (final body in [
+      'OTP 312390 for a purchase of INR 1100',
+      'Payment of INR 90 failed',
+      'INR 500 credited from Alice',
+    ]) {
+      expect(TransactionMessage.parse(body: body, date: date), isNull);
+    }
+  });
+
+  testWidgets('Declining access does not request inbox messages', (
+    tester,
+  ) async {
+    const channel = MethodChannel(
+      'com.expenseai.expense_tracker/notifications',
+    );
+    final calls = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      calls.add(call.method);
+      return false;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    expect(await TransactionSmsInbox.scan(), isNull);
+    expect(calls, ['requestSmsAccess']);
+  });
+  testWidgets(
+    'Inbox scan previews payments and imports only after confirmation',
+    (tester) async {
+      const channel = MethodChannel(
+        'com.expenseai.expense_tracker/notifications',
+      );
+      final expenses = _SmsExpenses();
+      final calls = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        calls.add(call.method);
+        if (call.method == 'requestSmsAccess') return true;
+        return {
+          'messages': [
+            {'id': '13', 'date': date.millisecondsSinceEpoch, 'body': payment},
+            {
+              'id': '14',
+              'date': date.millisecondsSinceEpoch,
+              'body': payment
+                  .replaceAll('Corner Cafe', 'Market')
+                  .replaceAll('249.50', '310.00')
+                  .replaceAll('123456789012', '123456789013'),
+            },
+            {
+              'id': '15',
+              'date': date.millisecondsSinceEpoch,
+              'body': payment
+                  .replaceAll('Corner Cafe', 'Bakery')
+                  .replaceAll('249.50', '400.00')
+                  .replaceAll('123456789012', '123456789014'),
+            },
+          ],
+          'limitReached': false,
+        };
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        ),
+      );
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<ExpenseProvider>.value(
+          value: expenses,
+          child: const MaterialApp(home: TransactionSmsScreen()),
+        ),
+      );
+      expect(calls, isEmpty);
+      await tester.tap(find.text('Scan SMS inbox'));
+      await tester.pumpAndSettle();
+      expect(calls, ['requestSmsAccess', 'scanTransactionSms']);
+      expect(find.text('Corner Cafe'), findsOneWidget);
+      expect(find.textContaining('249.50'), findsOneWidget);
+      expect(expenses.imported, isEmpty);
+      await tester.tap(find.text('Clear all'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Import selected (0)'),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tester.tap(find.text('Select all'));
+      await tester.pumpAndSettle();
+      expect(expenses.imported, isEmpty);
+      await tester.tap(find.text('Include all'));
+      await tester.pumpAndSettle();
+      expect(find.text('Import selected (3)'), findsOneWidget);
+      await tester.tap(find.text('Clear all'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Select all'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Skip flagged'));
+      await tester.pumpAndSettle();
+      expect(expenses.imported, isEmpty);
+      await tester.tap(find.text('Import selected (2)'));
+      await tester.pumpAndSettle();
+      expect(
+        expenses.imported.map((m) => m.payment.merchant),
+        unorderedEquals(['Corner Cafe', 'Market']),
+      );
+      expect(find.text('Imported 2. Skipped 0.'), findsOneWidget);
+    },
+  );
+}
+
+class _SmsExpenses extends ChangeNotifier implements ExpenseProvider {
+  final imported = <TransactionMessage>[];
+
+  @override
+  int get transactionImportSession => 3;
+
+  @override
+  bool isPossibleSmsDuplicate(TransactionMessage message) =>
+      message.payment.amount == 400;
+
+  @override
+  Future<int> importTransactionSms(
+    List<({TransactionMessage message, bool includePossibleDuplicate})>
+    entries, {
+    required int session,
+  }) async {
+    expect(session, transactionImportSession);
+    imported.addAll(entries.map((entry) => entry.message));
+    return entries.length;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}

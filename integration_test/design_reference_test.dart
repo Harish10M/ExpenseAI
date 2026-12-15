@@ -66,6 +66,8 @@ class ReferenceExpenses extends ChangeNotifier implements ExpenseProvider {
 
 class ReferenceBudget extends ChangeNotifier implements BudgetProvider {
   @override
+  bool get isLoading => false;
+  @override
   double get totalMonthlyBudget => 15000;
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
@@ -143,4 +145,3 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 }
-

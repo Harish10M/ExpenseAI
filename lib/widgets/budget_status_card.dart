@@ -1,157 +1,168 @@
-import 'package:flutter/material.dart';
+import '../services/money_plan.dart';
+import 'money_form.dart';
 import 'package:intl/intl.dart';
+import 'package:flutter/material.dart';
+
 import '../utils/formatters.dart';
 
 class BudgetStatusCard extends StatelessWidget {
   const BudgetStatusCard({
     super.key,
     required this.spent,
+    this.period,
+    this.showDaily = true,
     required this.budget,
-    this.minHeight = 380,
+    this.onSetBudget,
+    this.budgetAvailable = true,
   });
+
+  final PlanPeriod? period;
+  final bool showDaily;
   final double spent;
   final double budget;
-  final double minHeight;
+  final VoidCallback? onSetBudget;
+  final bool budgetAvailable;
+
   @override
   Widget build(BuildContext context) {
-    final hasBudget = budget > 0;
-    final usage = hasBudget
-        ? (spent / budget).clamp(0.0, double.infinity)
-        : 0.0;
-    final progressColor = usage >= 1
-        ? const Color(0xFFFF727E)
-        : usage >= .8
-        ? const Color(0xFFFFC16E)
-        : const Color(0xFFE8D9FF);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final hasLimit = budgetAvailable && budget > 0;
     final remaining = budget - spent;
-    return Container(
-      constraints: BoxConstraints(minHeight: minHeight),
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(30),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFFB29AFF), Color(0xFF8144EB), Color(0xFF5324B7)],
-          stops: [0, .5, 1],
-        ),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Column(
+    final overBudget = remaining < 0;
+    final progress = hasLimit ? (spent / budget).clamp(0.0, 1.0) : 0.0;
+
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        onTap: onSetBudget,
+        borderRadius: BorderRadius.circular(20),
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                DateFormat('MMMM yyyy').format(DateTime.now()),
-                style: const TextStyle(
-                  color: Color(0xFFF2E9FF),
-                  fontSize: 15,
-                  fontWeight: FontWeight.w400,
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      hasLimit
+                          ? '${CurrencyFormatter.formatPrecise(remaining.abs())} ${overBudget ? 'over budget' : 'left in budget'}'
+                          : budgetAvailable
+                          ? 'No monthly budget set'
+                          : 'Budget status unavailable',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: hasLimit && overBudget
+                            ? colors.error
+                            : colors.onSurface,
+                      ),
+                    ),
+                  ),
+                  if (onSetBudget != null)
+                    TextButton(
+                      onPressed: onSetBudget,
+                      child: Text(
+                        hasLimit || !budgetAvailable
+                            ? 'Edit budget'
+                            : 'Set budget',
+                      ),
+                    ),
+                ],
               ),
-              const SizedBox(height: 32),
-              const Text(
-                'Spent this month',
-                style: TextStyle(color: Color(0xFFF2E9FF), fontSize: 14),
-              ),
-              const SizedBox(height: 8),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  CurrencyFormatter.format(spent),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 48,
-                    fontWeight: FontWeight.w400,
-                    letterSpacing: -1.8,
+              if (hasLimit) ...[
+                TweenAnimationBuilder<double>(
+                  tween: Tween(
+                    begin: reduceMotion ? progress : 0.0,
+                    end: progress,
+                  ),
+                  duration: reduceMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 320),
+                  curve: Curves.easeOutCubic,
+                  builder: (context, value, _) => LinearProgressIndicator(
+                    value: value,
+                    minHeight: 5,
+                    borderRadius: BorderRadius.circular(6),
+                    color: overBudget ? colors.error : colors.primary,
+                    backgroundColor: colors.onSurface.withValues(alpha: .15),
+                    semanticsLabel: 'Budget used',
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          if (hasBudget)
-            Wrap(
-              spacing: 28,
-              runSpacing: 20,
-              children: [
-                _BudgetFigure(
-                  label: remaining >= 0 ? 'Remaining' : 'over budget',
-                  amount: remaining.abs(),
+                const SizedBox(height: 8),
+                Text(
+                  '${CurrencyFormatter.formatPrecise(spent)} of ${CurrencyFormatter.formatPrecise(budget)} spent',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
                 ),
-                _BudgetFigure(label: 'Monthly limit', amount: budget),
+                if (showDaily && period != null) DailyAmounts(period!),
               ],
-            )
-          else
-            const Text(
-              'No monthly budget set',
-              style: TextStyle(color: Color(0xFFF2E9FF), fontSize: 16),
-            ),
-          const SizedBox(height: 24),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TweenAnimationBuilder<double>(
-                tween: Tween(begin: 0, end: usage.clamp(0.0, 1.0)),
-                duration: MediaQuery.disableAnimationsOf(context)
-                    ? Duration.zero
-                    : const Duration(milliseconds: 650),
-                curve: Curves.easeOutCubic,
-                builder: (context, value, child) => LinearProgressIndicator(
-                  value: value,
-                  minHeight: 8,
-                  borderRadius: BorderRadius.circular(8),
-                  color: progressColor,
-                  backgroundColor: Colors.black.withValues(alpha: .18),
-                  semanticsLabel: hasBudget
-                      ? 'Monthly budget used'
-                      : 'No monthly budget set',
-                  semanticsValue: hasBudget
-                      ? '${(usage.clamp(0.0, 1.0) * 100).round()}'
-                      : null,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                hasBudget
-                    ? '${(usage * 100).round()}% of monthly budget used'
-                    : 'Budget progress unavailable',
-                style: const TextStyle(color: Color(0xFFF2E9FF), fontSize: 12),
-              ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }
 }
 
-class _BudgetFigure extends StatelessWidget {
-  const _BudgetFigure({required this.label, required this.amount});
-  final String label;
-  final double amount;
-
+class DailyAmounts extends StatelessWidget {
+  const DailyAmounts(this.period, {super.key});
+  final PlanPeriod period;
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(
-        label,
-        style: const TextStyle(color: Color(0xFFF2E9FF), fontSize: 14),
+  Widget build(BuildContext context) {
+    final p = period;
+    final t = Theme.of(context);
+    final cs = t.colorScheme;
+    final target = p.reserve > 0;
+    Widget line(String label, int amount, {bool accent = false}) => Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 10,
+        runSpacing: 3,
+        children: [
+          Text(label, style: t.textTheme.bodyMedium),
+          Text(
+            '${money(amount)}/day',
+            style: t.textTheme.titleMedium?.copyWith(
+              color: accent ? cs.primary : cs.onSurface,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
       ),
-      const SizedBox(height: 6),
-      Text(
-        CurrencyFormatter.format(amount),
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 24,
-          fontWeight: FontWeight.w400,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 12),
+        Text(
+          '${p.days} ${p.days == 1 ? "day" : "days"} left · Resets ${DateFormat("d MMM").format(p.end)}',
+          style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
         ),
-      ),
-    ],
-  );
+        if (p.pending > 0)
+          Text(
+            '${money(p.pending)} set aside for bills',
+            style: t.textTheme.bodySmall,
+          ),
+        line(
+          target ? 'Without saving' : 'Daily budget',
+          p.dailyFull,
+          accent: !target,
+        ),
+        if (target) line('To save ${money(p.reserve)}', p.daily, accent: true),
+        if (target && p.left < 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'You’re ${money(-p.left)} short of your target after recorded spending and bills.',
+              style: t.textTheme.bodySmall,
+            ),
+          ),
+      ],
+    );
+  }
 }

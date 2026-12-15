@@ -2,9 +2,15 @@ import 'package:intl/intl.dart';
 
 class CurrencyFormatter {
   static String _symbol = '₹';
+  static String get symbol => _symbol;
 
   /// Called by SettingsProvider whenever the user changes currency
   static void updateSymbol(String symbol) => _symbol = symbol;
+
+  static final _preciseAmount = NumberFormat('#,##0.##', 'en_IN');
+
+  static String formatPrecise(double amount) =>
+      '$_symbol${_preciseAmount.format(amount)}';
 
   static String format(double amount) {
     if (amount >= 1000000) {

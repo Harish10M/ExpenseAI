@@ -1,3 +1,4 @@
+import '../utils/motion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -8,10 +9,11 @@ import '../models/category.dart';
 import '../models/expense.dart';
 import '../services/ai_service.dart';
 import '../services/merchant_category_matcher.dart';
-import '../utils/constants.dart';
+import '../utils/formatters.dart';
 
 class AddExpenseScreen extends StatefulWidget {
-  const AddExpenseScreen({super.key});
+  const AddExpenseScreen({super.key, this.initialCategory});
+  final ExpenseCategory? initialCategory;
   @override
   State<AddExpenseScreen> createState() => _AddExpenseScreenState();
 }
@@ -21,23 +23,82 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   final _merchant = TextEditingController();
   final _notes = TextEditingController();
   final _amountFocus = FocusNode();
-  ExpenseCategory _category = ExpenseCategory.uncategorized;
-  bool _categoryChosen = false;
+  final _merchantFocus = FocusNode();
+  Animation<double>? _sheetAnimation;
+  bool _initialFocusScheduled = false;
+  bool _confirmingDiscard = false;
+  late ExpenseCategory _category =
+      widget.initialCategory ?? ExpenseCategory.uncategorized;
+  late bool _categoryChosen = widget.initialCategory != null;
+  ExpenseCategory _lastExpenseCategory = ExpenseCategory.uncategorized;
+  bool _lastExpenseCategoryChosen = false;
   bool _details = false;
   bool _saving = false;
   bool _scanning = false;
   bool _receipt = false;
+  bool _allowPop = false;
+  bool _dateEdited = false;
   DateTime _date = DateTime.now();
   String? _error;
   Duration get _motion => MediaQuery.disableAnimationsOf(context)
       ? Duration.zero
       : const Duration(milliseconds: 240);
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_initialFocusScheduled) return;
+    _initialFocusScheduled = true;
+    final animation = ModalRoute.of(context)?.animation;
+    if (animation == null || animation.isCompleted) {
+      _requestInitialFocus();
+    } else {
+      _sheetAnimation = animation;
+      animation.addStatusListener(_onSheetStatus);
+    }
+  }
+
+  void _onSheetStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed) return;
+    _sheetAnimation?.removeStatusListener(_onSheetStatus);
+    _sheetAnimation = null;
+    _requestInitialFocus();
+  }
+
+  void _requestInitialFocus() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          (ModalRoute.of(context)?.isCurrent ?? true) &&
+          !_merchantFocus.hasFocus &&
+          !_details) {
+        _amountFocus.requestFocus();
+      }
+    });
+  }
+
+  void _setIncome(bool income) {
+    setState(() {
+      if (income) {
+        _lastExpenseCategory = _category;
+        _lastExpenseCategoryChosen = _categoryChosen;
+        _category = ExpenseCategory.income;
+        _categoryChosen = true;
+      } else {
+        _categoryChosen = _lastExpenseCategoryChosen;
+        _category = _categoryChosen
+            ? _lastExpenseCategory
+            : MerchantCategoryMatcher.match(_merchant.text);
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _amount.dispose();
     _merchant.dispose();
     _notes.dispose();
+    _sheetAnimation?.removeStatusListener(_onSheetStatus);
     _amountFocus.dispose();
+    _merchantFocus.dispose();
     super.dispose();
   }
 
@@ -50,72 +111,14 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
     FocusScope.of(context).unfocus();
     final selected = await showModalBottomSheet<ExpenseCategory>(
       context: context,
-      sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
-          ? AnimationStyle.noAnimation
-          : null,
+      sheetAnimationStyle: AppMotion.sheet(context),
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      builder: (ctx) => FractionallySizedBox(
-        heightFactor: .72,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 4, 24, 16),
-              child: Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Choose category',
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Close category picker',
-                    onPressed: () => Navigator.pop(ctx),
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                children: [
-                  for (final category in [
-                    ExpenseCategory.uncategorized,
-                    ...ExpenseCategory.values.where(
-                      (c) => c != ExpenseCategory.uncategorized,
-                    ),
-                  ])
-                    ListTile(
-                      key: ValueKey('category-${category.name}'),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      selected: category == _category,
-                      leading: CircleAvatar(
-                        backgroundColor: category.color.withValues(alpha: .15),
-                        child: Icon(category.icon, color: category.color),
-                      ),
-                      title: Text(category.label),
-                      trailing: category == _category
-                          ? const Icon(Icons.check_rounded)
-                          : null,
-                      onTap: () => Navigator.pop(ctx, category),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+      builder: (ctx) => _CategoryPicker(selected: _category),
     );
     if (selected != null && mounted) {
       HapticFeedback.selectionClick();
@@ -141,6 +144,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       initialTime: TimeOfDay.fromDateTime(_date),
     );
     if (!mounted) return;
+    _dateEdited = true;
     setState(
       () => _date = DateTime(
         date.year,
@@ -163,14 +167,18 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
     }
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
-      sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
-          ? AnimationStyle.noAnimation
-          : null,
+      sheetAnimationStyle: AppMotion.sheet(context),
       showDragHandle: true,
       builder: (ctx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20),
+              child: Text(
+                'The selected image goes to the AI service for receipt scanning. Cover any private details before choosing a photo.',
+              ),
+            ),
             ListTile(
               leading: const Icon(Icons.camera_alt_outlined),
               title: const Text('Take a photo'),
@@ -210,6 +218,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       }
       setState(() {
         _receipt = true;
+        _details = true;
         final amount = result['amount'];
         if (amount is num && amount.isFinite && amount > 0)
           _amount.text = amount.toStringAsFixed(2);
@@ -266,8 +275,19 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       if (!mounted) return;
       HapticFeedback.lightImpact();
       final messenger = ScaffoldMessenger.of(context);
-      Navigator.pop(context);
-      messenger.showSnackBar(const SnackBar(content: Text('Expense saved')));
+      setState(() => _allowPop = true);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) Navigator.pop(context);
+      });
+      messenger.showSnackBar(
+        SnackBar(
+          content: SavedMessage(
+            _category == ExpenseCategory.income
+                ? 'Income saved'
+                : 'Expense saved',
+          ),
+        ),
+      );
     } catch (_) {
       if (mounted)
         setState(() {
@@ -277,233 +297,403 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
     }
   }
 
+  bool get _hasDraft =>
+      _amount.text.isNotEmpty ||
+      _merchant.text.isNotEmpty ||
+      _notes.text.isNotEmpty ||
+      (_categoryChosen && _category != widget.initialCategory) ||
+      _dateEdited ||
+      _receipt;
+
+  Future<void> _close() async {
+    if (_saving || _scanning || _confirmingDiscard || _allowPop) return;
+    if (_hasDraft) {
+      _confirmingDiscard = true;
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Discard this entry?'),
+          content: const Text('Your unsaved amount and details will be lost.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Keep editing'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Discard'),
+            ),
+          ],
+        ),
+      );
+      _confirmingDiscard = false;
+      if (discard != true || !mounted) return;
+    }
+    setState(() => _allowPop = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.pop(context);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: Text(
-          _category == ExpenseCategory.income ? 'New income' : 'New expense',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w500),
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Close entry',
-            onPressed: _saving ? null : () => Navigator.pop(context),
-            icon: const Icon(Icons.close_rounded),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: AppColors.primaryGradient,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: FilledButton(
-              onPressed: _saving || _scanning ? null : _save,
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.transparent,
-                disabledBackgroundColor: Colors.transparent,
-                foregroundColor: Colors.white,
-                minimumSize: const Size.fromHeight(54),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                ),
-              ),
-              child: AnimatedSwitcher(
-                duration: _motion,
-                child: _saving
-                    ? const SizedBox(
-                        key: ValueKey('saving'),
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : Text(
-                        _category == ExpenseCategory.income
-                            ? 'SAVE INCOME'
-                            : 'SAVE EXPENSE',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
+    final income = _category == ExpenseCategory.income;
+    return PopScope(
+      canPop: _allowPop,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) _close();
+      },
+      child: Material(
+        color: cs.surface,
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 10, 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: SegmentedButton<bool>(
+                            showSelectedIcon: false,
+                            style: SegmentedButton.styleFrom(
+                              selectedBackgroundColor: cs.primary,
+                              selectedForegroundColor: cs.onPrimary,
+                              foregroundColor: cs.onSurface,
+                              side: BorderSide(color: cs.outlineVariant),
+                            ),
+                            segments: const [
+                              ButtonSegment(
+                                value: false,
+                                label: Text('Expense'),
+                              ),
+                              ButtonSegment(value: true, label: Text('Income')),
+                            ],
+                            selected: {income},
+                            onSelectionChanged: _saving || _scanning
+                                ? null
+                                : (v) => _setIncome(v.first),
+                          ),
                         ),
                       ),
+                    ),
+                    IconButton(
+                      tooltip: 'Scan receipt with AI',
+                      onPressed: _saving || _scanning ? null : _scan,
+                      icon: const Icon(Icons.document_scanner_outlined),
+                    ),
+                    IconButton(
+                      tooltip: 'Close entry',
+                      onPressed: _saving || _scanning ? null : _close,
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ],
+                ),
               ),
-            ),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextField(
+                        key: const ValueKey('entry-amount'),
+                        controller: _amount,
+                        focusNode: _amountFocus,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        textInputAction: TextInputAction.next,
+                        onSubmitted: (_) => _merchantFocus.requestFocus(),
+                        onChanged: (_) {
+                          if (_error != null) setState(() => _error = null);
+                        },
+                        inputFormatters: [
+                          TextInputFormatter.withFunction((oldValue, newValue) {
+                            final normalized = newValue.text.replaceAll(
+                              ',',
+                              '.',
+                            );
+                            return RegExp(
+                                  r'^\d{0,10}(\.\d{0,2})?$',
+                                ).hasMatch(normalized)
+                                ? newValue.copyWith(text: normalized)
+                                : oldValue;
+                          }),
+                        ],
+                        style: TextStyle(
+                          fontSize: 50,
+                          fontWeight: FontWeight.w500,
+                          color: cs.onSurface,
+                          letterSpacing: -1.5,
+                        ),
+                        decoration: InputDecoration(
+                          floatingLabelBehavior: FloatingLabelBehavior.always,
+                          labelText: 'Amount',
+                          prefixStyle: TextStyle(
+                            color: cs.primary,
+                            fontSize: 36,
+                          ),
+                          prefixText: '${CurrencyFormatter.symbol} ',
+                          hintText: '0',
+                          filled: false,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                        ),
+                      ),
+                      TextField(
+                        key: const ValueKey('entry-merchant'),
+                        controller: _merchant,
+                        focusNode: _merchantFocus,
+                        onChanged: _merchantChanged,
+                        textInputAction: TextInputAction.done,
+                        onSubmitted: (_) => _save(),
+                        textCapitalization: TextCapitalization.words,
+                        decoration: InputDecoration(
+                          labelText: income
+                              ? 'From (optional)'
+                              : 'Merchant (optional)',
+                          prefixIcon: const Icon(Icons.storefront_outlined),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          ActionChip(
+                            key: const ValueKey('category-chip'),
+                            labelStyle: Theme.of(context).textTheme.labelLarge,
+                            avatar: AnimatedSwitcher(
+                              duration: AppMotion.duration(context),
+                              transitionBuilder: (child, animation) =>
+                                  ScaleTransition(
+                                    scale: animation,
+                                    child: child,
+                                  ),
+                              child: Icon(
+                                _category.icon,
+                                key: ValueKey(_category),
+                                color: _category.color,
+                                size: 18,
+                              ),
+                            ),
+                            label: Text(
+                              '${!_categoryChosen && !income && _category != ExpenseCategory.uncategorized ? 'Suggested: ' : ''}${_category.label}',
+                            ),
+                            onPressed: income ? null : _pickCategory,
+                          ),
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              foregroundColor: cs.primary,
+                            ),
+                            onPressed: () =>
+                                setState(() => _details = !_details),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  _details ? 'Less details' : 'More details',
+                                ),
+                                AnimatedRotation(
+                                  turns: _details ? .5 : 0,
+                                  duration: _motion,
+                                  child: const Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 20,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      AnimatedSize(
+                        duration: _motion,
+                        curve: Curves.easeOutCubic,
+                        alignment: Alignment.topCenter,
+                        child: _details
+                            ? Padding(
+                                padding: const EdgeInsets.only(top: 16),
+                                child: Column(
+                                  children: [
+                                    ListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      leading: const Icon(
+                                        Icons.calendar_today_outlined,
+                                      ),
+                                      title: const Text('Date & time'),
+                                      subtitle: Text(
+                                        DateFormat(
+                                          'd MMM yyyy · HH:mm',
+                                        ).format(_date),
+                                      ),
+                                      onTap: _pickDate,
+                                    ),
+                                    const SizedBox(height: 12),
+                                    TextField(
+                                      key: const ValueKey('entry-notes'),
+                                      controller: _notes,
+                                      minLines: 2,
+                                      maxLines: 4,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Notes (optional)',
+                                      ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    if (_receipt)
+                                      const Padding(
+                                        padding: EdgeInsets.only(top: 8),
+                                        child: Text(
+                                          'Receipt imported. Review before saving.',
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              )
+                            : const SizedBox(width: double.infinity),
+                      ),
+                      if (_error != null)
+                        Reveal(
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                _error!,
+                                style: TextStyle(color: cs.error),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                child: FilledButton(
+                  onPressed: _saving || _scanning ? null : _save,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: cs.primary,
+                    foregroundColor: cs.onPrimary,
+                    disabledBackgroundColor: cs.surfaceContainerHighest,
+                    disabledForegroundColor: cs.onSurfaceVariant,
+                    minimumSize: const Size(double.infinity, 54),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
+                  child: AnimatedSwitcher(
+                    duration: _motion,
+                    child: Text(
+                      _scanning
+                          ? 'Reading receipt…'
+                          : _saving
+                          ? 'Saving…'
+                          : (income ? 'Save income' : 'Save expense'),
+                      key: ValueKey((_saving, income)),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+    );
+  }
+}
+
+class _CategoryPicker extends StatefulWidget {
+  const _CategoryPicker({required this.selected});
+  final ExpenseCategory selected;
+  @override
+  State<_CategoryPicker> createState() => _CategoryPickerState();
+}
+
+class _CategoryPickerState extends State<_CategoryPicker> {
+  String query = '';
+  @override
+  Widget build(BuildContext context) {
+    final categories =
+        [
+              ExpenseCategory.uncategorized,
+              ...ExpenseCategory.values.where(
+                (c) =>
+                    c != ExpenseCategory.uncategorized &&
+                    c != ExpenseCategory.income,
+              ),
+            ]
+            .where((c) => c.label.toLowerCase().contains(query.toLowerCase()))
+            .toList();
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * .64,
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            TextField(
-              key: const ValueKey('entry-amount'),
-              controller: _amount,
-              focusNode: _amountFocus,
-              autofocus: true,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _save(),
-              inputFormatters: [
-                TextInputFormatter.withFunction(
-                  (oldValue, newValue) =>
-                      RegExp(r'^\d{0,10}(\.\d{0,2})?$').hasMatch(newValue.text)
-                      ? newValue
-                      : oldValue,
-                ),
-              ],
-              style: TextStyle(
-                fontSize: 48,
-                fontWeight: FontWeight.w400,
-                color: cs.onSurface,
-                letterSpacing: -1.5,
-              ),
-              decoration: InputDecoration(
-                labelText: 'Amount',
-                prefixText: '₹ ',
-                hintText: '0',
-                filled: false,
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              key: const ValueKey('entry-merchant'),
-              controller: _merchant,
-              onChanged: _merchantChanged,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                hintText: 'Merchant (optional)',
-                prefixIcon: Icon(Icons.storefront_outlined),
-              ),
-            ),
-            const SizedBox(height: 12),
-            AnimatedSize(
-              duration: _motion,
-              alignment: Alignment.centerLeft,
-              curve: Curves.easeOutCubic,
-              child: ActionChip(
-                key: const ValueKey('category-chip'),
-                avatar: Icon(_category.icon, color: _category.color, size: 18),
-                label: Text(
-                  '${!_categoryChosen && _category != ExpenseCategory.uncategorized ? 'Suggested: ' : ''}${_category.label}',
-                ),
-                onPressed: _pickCategory,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 10,
-                ),
-              ),
-            ),
-            const SizedBox(height: 4),
-            TextButton(
-              onPressed: () {
-                FocusScope.of(context).unfocus();
-                setState(() => _details = !_details);
-              },
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 12, 8),
               child: Row(
-                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(_details ? 'Less details' : 'More details'),
-                  const SizedBox(width: 6),
-                  AnimatedRotation(
-                    turns: _details ? .5 : 0,
-                    duration: _motion,
-                    child: const Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      size: 20,
+                  const Expanded(
+                    child: Text(
+                      'Choose category',
+                      style: TextStyle(fontSize: 20),
                     ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close category picker',
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close_rounded),
                   ),
                 ],
               ),
             ),
-            AnimatedSize(
-              duration: _motion,
-              curve: Curves.easeOutCubic,
-              alignment: Alignment.topCenter,
-              child: _details
-                  ? Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Column(
-                        children: [
-                          ListTile(
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            tileColor: cs.surface,
-                            leading: const Icon(Icons.calendar_today_outlined),
-                            title: const Text('Date & time'),
-                            subtitle: Text(
-                              DateFormat('d MMM yyyy · HH:mm').format(_date),
-                            ),
-                            onTap: _pickDate,
-                          ),
-                          const SizedBox(height: 12),
-                          TextField(
-                            key: const ValueKey('entry-notes'),
-                            controller: _notes,
-                            minLines: 2,
-                            maxLines: 4,
-                            decoration: const InputDecoration(
-                              labelText: 'Notes (optional)',
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          OutlinedButton.icon(
-                            onPressed: _scanning ? null : _scan,
-                            icon: _scanning
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(Icons.document_scanner_outlined),
-                            label: Text(
-                              _scanning
-                                  ? 'Reading receipt…'
-                                  : 'Scan receipt with AI',
-                            ),
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size.fromHeight(50),
-                            ),
-                          ),
-                          if (_receipt)
-                            const Padding(
-                              padding: EdgeInsets.only(top: 8),
-                              child: Text(
-                                'Receipt imported. Review before saving.',
-                              ),
-                            ),
-                        ],
-                      ),
-                    )
-                  : const SizedBox(width: double.infinity),
-            ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Semantics(
-                  liveRegion: true,
-                  child: Text(_error!, style: TextStyle(color: cs.error)),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: TextField(
+                decoration: const InputDecoration(
+                  hintText: 'Search categories',
+                  prefixIcon: Icon(Icons.search),
                 ),
+                onChanged: (value) => setState(() => query = value),
               ),
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: categories.isEmpty
+                  ? const Center(child: Text('No matching categories'))
+                  : ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                      children: [
+                        for (final category in categories)
+                          ListTile(
+                            key: ValueKey('category-${category.name}'),
+                            selected: category == widget.selected,
+                            leading: CircleAvatar(
+                              backgroundColor: category.color.withValues(
+                                alpha: .15,
+                              ),
+                              child: Icon(category.icon, color: category.color),
+                            ),
+                            title: Text(category.label),
+                            trailing: category == widget.selected
+                                ? const Icon(Icons.check_rounded)
+                                : null,
+                            onTap: () => Navigator.pop(context, category),
+                          ),
+                      ],
+                    ),
+            ),
           ],
         ),
       ),

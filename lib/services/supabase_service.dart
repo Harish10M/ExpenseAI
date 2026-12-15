@@ -8,7 +8,7 @@ class SupabaseService {
 
   static SupabaseClient get client => Supabase.instance.client;
 
-  /// Initialize Supabase — call this in main() before runApp()
+  /// Initialize Supabase before creating any authentication or storage providers.
   static Future<void> initialize() async {
     await Supabase.initialize(
       url: supabaseUrl,

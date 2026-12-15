@@ -72,10 +72,10 @@ class AppTheme {
 
   static ThemeData get lightTheme {
     const scheme = ColorScheme.light(
-      primary: AppColors.primaryStart,
+      primary: Color(0xFF6033AF),
       onPrimary: Colors.white,
-      primaryContainer: Color(0xFFE7ECFF),
-      onPrimaryContainer: Color(0xFF213E9A),
+      primaryContainer: Color(0xFFEDE4FF),
+      onPrimaryContainer: Color(0xFF361774),
       secondary: Color(0xFFB76619),
       onSecondary: Colors.white,
       secondaryContainer: Color(0xFFFFE2C4),
@@ -206,7 +206,7 @@ class AppTheme {
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(48, 48),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          foregroundColor: AppColors.primaryStart,
+          foregroundColor: scheme.primary,
           side: BorderSide(color: border),
           textStyle: TextStyle(
             fontFamily: 'Outfit',
@@ -278,7 +278,7 @@ class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: card,
-        contentTextStyle: TextStyle(color: textPrimary),
+        contentTextStyle: textTheme.bodyMedium?.copyWith(color: textPrimary),
         actionTextColor: AppColors.primaryEnd,
         behavior: SnackBarBehavior.floating,
         elevation: 0,

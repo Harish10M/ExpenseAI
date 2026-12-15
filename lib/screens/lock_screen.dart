@@ -1,3 +1,4 @@
+import '../utils/motion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -14,8 +15,7 @@ class LockScreen extends StatefulWidget {
   State<LockScreen> createState() => _LockScreenState();
 }
 
-class _LockScreenState extends State<LockScreen>
-    with WidgetsBindingObserver {
+class _LockScreenState extends State<LockScreen> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
@@ -30,8 +30,7 @@ class _LockScreenState extends State<LockScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final provider =
-        context.read<AppLockProvider>();
+    final provider = context.read<AppLockProvider>();
     if (state == AppLifecycleState.paused) {
       provider.onAppPaused();
     } else if (state == AppLifecycleState.resumed) {
@@ -71,47 +70,48 @@ class _PinBiometricLockUIState extends State<_PinBiometricLockUI>
   late AnimationController _shakeCtrl;
   late Animation<double> _shakeAnim;
 
-  late AnimationController _bioPulseCtrl;
-  late Animation<double> _bioPulseAnim;
-
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => _tryBiometric());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _tryBiometric());
 
     _shakeCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 450),
+      duration: const Duration(milliseconds: 280),
     );
     _shakeAnim = TweenSequence<double>([
       TweenSequenceItem(tween: Tween<double>(begin: 0.0, end: 16.0), weight: 1),
-      TweenSequenceItem(tween: Tween<double>(begin: 16.0, end: -16.0), weight: 2),
-      TweenSequenceItem(tween: Tween<double>(begin: -16.0, end: 12.0), weight: 2),
-      TweenSequenceItem(tween: Tween<double>(begin: 12.0, end: -12.0), weight: 2),
-      TweenSequenceItem(tween: Tween<double>(begin: -12.0, end: 6.0), weight: 2),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 16.0, end: -16.0),
+        weight: 2,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: -16.0, end: 12.0),
+        weight: 2,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 12.0, end: -12.0),
+        weight: 2,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: -12.0, end: 6.0),
+        weight: 2,
+      ),
       TweenSequenceItem(tween: Tween<double>(begin: 6.0, end: 0.0), weight: 1),
     ]).animate(CurvedAnimation(parent: _shakeCtrl, curve: Curves.easeInOut));
-
-    _bioPulseCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 2),
-    )..repeat();
-    _bioPulseAnim = Tween<double>(begin: 1.0, end: 1.35).animate(
-      CurvedAnimation(parent: _bioPulseCtrl, curve: Curves.easeOutCirc),
-    );
   }
 
   @override
   void dispose() {
     _shakeCtrl.dispose();
-    _bioPulseCtrl.dispose();
+
     super.dispose();
   }
 
   Future<void> _tryBiometric() async {
     if (!widget.provider.biometricAvailable ||
-        !widget.provider.biometricPreferred) return;
+        !widget.provider.biometricPreferred)
+      return;
     setState(() => _isAuthenticating = true);
     final result = await widget.provider.authenticate();
     if (!mounted) return;
@@ -144,7 +144,8 @@ class _PinBiometricLockUIState extends State<_PinBiometricLockUI>
     if (!mounted) return;
     if (!ok) {
       HapticFeedback.heavyImpact();
-      _shakeCtrl.forward(from: 0.0);
+      if (!MediaQuery.disableAnimationsOf(context))
+        _shakeCtrl.forward(from: 0.0);
       setState(() {
         _error = true;
         _pin = '';
@@ -157,7 +158,6 @@ class _PinBiometricLockUIState extends State<_PinBiometricLockUI>
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -181,20 +181,30 @@ class _PinBiometricLockUIState extends State<_PinBiometricLockUI>
                   ),
                 ],
               ),
-              child: const Icon(Icons.lock_rounded,
-                  color: Colors.white, size: 36),
+              child: const Icon(
+                Icons.lock_rounded,
+                color: Colors.white,
+                size: 36,
+              ),
             ),
             const SizedBox(height: 18),
-            Text('ExpenseAI',
-                style: TextStyle(
-                    fontSize: 22, fontWeight: FontWeight.w900, color: cs.onSurface, letterSpacing: -0.5)),
+            Text(
+              AppStrings.appName,
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w900,
+                color: cs.onSurface,
+                letterSpacing: -0.5,
+              ),
+            ),
             const SizedBox(height: 6),
             Text(
               'Enter your PIN to continue',
               style: TextStyle(
-                  color: cs.onSurface.withOpacity(0.5),
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600),
+                color: cs.onSurface.withOpacity(0.5),
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
             ),
             const SizedBox(height: 48),
 
@@ -203,7 +213,7 @@ class _PinBiometricLockUIState extends State<_PinBiometricLockUI>
               animation: _shakeAnim,
               builder: (context, child) {
                 return Transform.translate(
-                  offset: Offset(_shakeAnim.value, 0.0),
+                  offset: Offset(_shakeAnim.value * .45, 0.0),
                   child: child,
                 );
               },
@@ -212,7 +222,7 @@ class _PinBiometricLockUIState extends State<_PinBiometricLockUI>
                 children: List.generate(
                   _pinLength,
                   (i) => AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
+                    duration: AppMotion.duration(context),
                     margin: const EdgeInsets.symmetric(horizontal: 10),
                     width: 18,
                     height: 18,
@@ -221,14 +231,15 @@ class _PinBiometricLockUIState extends State<_PinBiometricLockUI>
                       color: _error
                           ? AppColors.accent
                           : i < _pin.length
-                              ? AppColors.primaryStart
-                              : AppColors.primaryStart.withOpacity(0.18),
+                          ? AppColors.primaryStart
+                          : AppColors.primaryStart.withOpacity(0.18),
                       boxShadow: i < _pin.length && !_error
                           ? [
                               BoxShadow(
-                                  color: AppColors.primaryStart.withOpacity(0.4),
-                                  blurRadius: 6,
-                                  spreadRadius: 1)
+                                color: AppColors.primaryStart.withOpacity(0.4),
+                                blurRadius: 6,
+                                spreadRadius: 1,
+                              ),
                             ]
                           : [],
                     ),
@@ -238,11 +249,14 @@ class _PinBiometricLockUIState extends State<_PinBiometricLockUI>
             ),
             if (_error) ...[
               const SizedBox(height: 16),
-              const Text('Incorrect PIN',
-                  style: TextStyle(
-                      color: AppColors.accent,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800)),
+              const Text(
+                'Incorrect PIN',
+                style: TextStyle(
+                  color: AppColors.accent,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
             ],
             const Spacer(),
 
@@ -259,56 +273,43 @@ class _PinBiometricLockUIState extends State<_PinBiometricLockUI>
                   const SizedBox(height: 12),
                   Row(
                     children: [
-                      // Biometric button with neon glowing pulse rings
                       Expanded(
                         child: widget.provider.biometricAvailable
-                            ? Stack(
-                                alignment: Alignment.center,
-                                children: [
-                                  ScaleTransition(
-                                    scale: _bioPulseAnim,
-                                    child: Container(
-                                      width: 44,
-                                      height: 44,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: AppColors.primaryStart.withOpacity(0.08),
+                            ? _KeypadButton(
+                                onTap: _tryBiometric,
+                                child: _isAuthenticating
+                                    ? const SizedBox(
+                                        width: 22,
+                                        height: 22,
+                                        child: CircularProgressIndicator(
+                                          color: AppColors.primaryStart,
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.fingerprint_rounded,
+                                        color: AppColors.primaryStart,
+                                        size: 28,
                                       ),
-                                    ),
-                                  ),
-                                  _KeypadButton(
-                                    onTap: _tryBiometric,
-                                    child: _isAuthenticating
-                                        ? const SizedBox(
-                                            width: 22,
-                                            height: 22,
-                                            child: CircularProgressIndicator(
-                                              color: AppColors.primaryStart,
-                                              strokeWidth: 2,
-                                            ))
-                                        : const Icon(
-                                            Icons.fingerprint_rounded,
-                                            color: AppColors.primaryStart,
-                                            size: 28),
-                                  ),
-                                ],
                               )
                             : const SizedBox(),
                       ),
                       Expanded(
                         child: _KeypadButton(
                           onTap: () => _onKey('0'),
-                          child: const Text('0',
-                              style: TextStyle(
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.bold)),
+                          child: const Text(
+                            '0',
+                            style: TextStyle(
+                              fontSize: 24,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
                         ),
                       ),
                       Expanded(
                         child: _KeypadButton(
                           onTap: _onDelete,
-                          child: const Icon(
-                              Icons.backspace_outlined, size: 20),
+                          child: const Icon(Icons.backspace_outlined, size: 20),
                         ),
                       ),
                     ],
@@ -325,17 +326,25 @@ class _PinBiometricLockUIState extends State<_PinBiometricLockUI>
 
   Widget _buildRow(List<String> keys) {
     return Row(
-      children: keys.map((k) => Expanded(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: _KeypadButton(
-            onTap: () => _onKey(k),
-            child: Text(k,
-                style: const TextStyle(
-                    fontSize: 24, fontWeight: FontWeight.bold)),
-          ),
-        ),
-      )).toList(),
+      children: keys
+          .map(
+            (k) => Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: _KeypadButton(
+                  onTap: () => _onKey(k),
+                  child: Text(
+                    k,
+                    style: const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          )
+          .toList(),
     );
   }
 }
@@ -367,7 +376,7 @@ class _KeypadButtonState extends State<_KeypadButton> {
       },
       child: AnimatedScale(
         scale: _isPressed ? 0.92 : 1.0,
-        duration: const Duration(milliseconds: 100),
+        duration: AppMotion.duration(context),
         curve: Curves.easeOutCubic,
         child: Container(
           height: 64,
@@ -392,7 +401,8 @@ class PinSetupScreen extends StatefulWidget {
   State<PinSetupScreen> createState() => _PinSetupScreenState();
 }
 
-class _PinSetupScreenState extends State<PinSetupScreen> with SingleTickerProviderStateMixin {
+class _PinSetupScreenState extends State<PinSetupScreen>
+    with SingleTickerProviderStateMixin {
   String _pin = '';
   String? _confirmPin;
   bool _isConfirming = false;
@@ -407,14 +417,26 @@ class _PinSetupScreenState extends State<PinSetupScreen> with SingleTickerProvid
     super.initState();
     _shakeCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 450),
+      duration: const Duration(milliseconds: 280),
     );
     _shakeAnim = TweenSequence<double>([
       TweenSequenceItem(tween: Tween<double>(begin: 0.0, end: 16.0), weight: 1),
-      TweenSequenceItem(tween: Tween<double>(begin: 16.0, end: -16.0), weight: 2),
-      TweenSequenceItem(tween: Tween<double>(begin: -16.0, end: 12.0), weight: 2),
-      TweenSequenceItem(tween: Tween<double>(begin: 12.0, end: -12.0), weight: 2),
-      TweenSequenceItem(tween: Tween<double>(begin: -12.0, end: 6.0), weight: 2),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 16.0, end: -16.0),
+        weight: 2,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: -16.0, end: 12.0),
+        weight: 2,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 12.0, end: -12.0),
+        weight: 2,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: -12.0, end: 6.0),
+        weight: 2,
+      ),
       TweenSequenceItem(tween: Tween<double>(begin: 6.0, end: 0.0), weight: 1),
     ]).animate(CurvedAnimation(parent: _shakeCtrl, curve: Curves.easeInOut));
   }
@@ -444,7 +466,8 @@ class _PinSetupScreenState extends State<PinSetupScreen> with SingleTickerProvid
           Navigator.pop(context, true);
         } else {
           HapticFeedback.heavyImpact();
-          _shakeCtrl.forward(from: 0.0);
+          if (!MediaQuery.disableAnimationsOf(context))
+            _shakeCtrl.forward(from: 0.0);
           setState(() {
             _error = true;
             _pin = '';
@@ -470,16 +493,22 @@ class _PinSetupScreenState extends State<PinSetupScreen> with SingleTickerProvid
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back_ios_new_rounded,
-              color: cs.onSurface.withOpacity(0.6), size: 20),
+          icon: Icon(
+            Icons.arrow_back_ios_new_rounded,
+            color: cs.onSurface.withOpacity(0.6),
+            size: 20,
+          ),
           onPressed: () => Navigator.pop(context),
         ),
-        title: Text('Set PIN',
-            style: TextStyle(
-                color: cs.onSurface,
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.3)),
+        title: Text(
+          'Set PIN',
+          style: TextStyle(
+            color: cs.onSurface,
+            fontSize: 18,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.3,
+          ),
+        ),
       ),
       body: SafeArea(
         child: Column(
@@ -488,10 +517,11 @@ class _PinSetupScreenState extends State<PinSetupScreen> with SingleTickerProvid
             Text(
               _isConfirming ? 'Confirm your PIN' : 'Create a PIN',
               style: TextStyle(
-                  color: cs.onSurface,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.3),
+                color: cs.onSurface,
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.3,
+              ),
             ),
             const SizedBox(height: 8),
             Text(
@@ -499,14 +529,17 @@ class _PinSetupScreenState extends State<PinSetupScreen> with SingleTickerProvid
                   ? 'Enter the same PIN again'
                   : 'Choose a 4-digit PIN',
               style: TextStyle(
-                  color: cs.onSurface.withOpacity(0.5), fontSize: 14, fontWeight: FontWeight.w600),
+                color: cs.onSurface.withOpacity(0.5),
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
             ),
             const SizedBox(height: 40),
             AnimatedBuilder(
               animation: _shakeAnim,
               builder: (context, child) {
                 return Transform.translate(
-                  offset: Offset(_shakeAnim.value, 0.0),
+                  offset: Offset(_shakeAnim.value * .45, 0.0),
                   child: child,
                 );
               },
@@ -515,22 +548,24 @@ class _PinSetupScreenState extends State<PinSetupScreen> with SingleTickerProvid
                 children: List.generate(
                   _pinLength,
                   (i) => AnimatedContainer(
-                    duration: const Duration(milliseconds: 150),
+                    duration: AppMotion.duration(context),
                     margin: const EdgeInsets.symmetric(horizontal: 10),
-                    width: 18, height: 18,
+                    width: 18,
+                    height: 18,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: _error
                           ? AppColors.accent
                           : i < _pin.length
-                              ? AppColors.primaryStart
-                              : AppColors.primaryStart.withOpacity(0.18),
+                          ? AppColors.primaryStart
+                          : AppColors.primaryStart.withOpacity(0.18),
                       boxShadow: i < _pin.length && !_error
                           ? [
                               BoxShadow(
-                                  color: AppColors.primaryStart.withOpacity(0.4),
-                                  blurRadius: 6,
-                                  spreadRadius: 1)
+                                color: AppColors.primaryStart.withOpacity(0.4),
+                                blurRadius: 6,
+                                spreadRadius: 1,
+                              ),
                             ]
                           : [],
                     ),
@@ -541,9 +576,14 @@ class _PinSetupScreenState extends State<PinSetupScreen> with SingleTickerProvid
             if (_error)
               Padding(
                 padding: const EdgeInsets.only(top: 16),
-                child: const Text('PINs don\'t match. Try again.',
-                    style: TextStyle(
-                        color: AppColors.accent, fontSize: 13, fontWeight: FontWeight.w800)),
+                child: const Text(
+                  'PINs don\'t match. Try again.',
+                  style: TextStyle(
+                    color: AppColors.accent,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
               ),
             const Spacer(),
             Padding(
@@ -562,17 +602,19 @@ class _PinSetupScreenState extends State<PinSetupScreen> with SingleTickerProvid
                       Expanded(
                         child: _KeypadButton(
                           onTap: () => _onKey('0'),
-                          child: const Text('0',
-                              style: TextStyle(
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.bold)),
+                          child: const Text(
+                            '0',
+                            style: TextStyle(
+                              fontSize: 24,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
                         ),
                       ),
                       Expanded(
                         child: _KeypadButton(
                           onTap: _onDelete,
-                          child: const Icon(
-                              Icons.backspace_outlined, size: 20),
+                          child: const Icon(Icons.backspace_outlined, size: 20),
                         ),
                       ),
                     ],
@@ -589,17 +631,25 @@ class _PinSetupScreenState extends State<PinSetupScreen> with SingleTickerProvid
 
   Widget _buildRow(BuildContext context, List<String> keys) {
     return Row(
-      children: keys.map((k) => Expanded(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: _KeypadButton(
-            onTap: () => _onKey(k),
-            child: Text(k,
-                style: const TextStyle(
-                    fontSize: 24, fontWeight: FontWeight.bold)),
-          ),
-        ),
-      )).toList(),
+      children: keys
+          .map(
+            (k) => Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: _KeypadButton(
+                  onTap: () => _onKey(k),
+                  child: Text(
+                    k,
+                    style: const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          )
+          .toList(),
     );
   }
 }

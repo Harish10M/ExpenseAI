@@ -24,7 +24,7 @@ class _SignupScreenState extends State<SignupScreen>
 
   // ── Animation controllers ────────────────────────────────────────────────
   late AnimationController _entranceCtrl;
-  late AnimationController _gradientCtrl;
+
   late AnimationController _shakeCtrl;
 
   // Entrance stagger
@@ -40,9 +40,6 @@ class _SignupScreenState extends State<SignupScreen>
   late Animation<Offset> _field4Slide;
   late Animation<double> _btnFade;
 
-  // Gradient background shift
-  late Animation<double> _gradientAnim;
-
   // Error shake
   late Animation<double> _shakeAnim;
 
@@ -53,9 +50,11 @@ class _SignupScreenState extends State<SignupScreen>
   void initState() {
     super.initState();
 
-    // Entrance (1.3 s staggered — more fields than login)
+    // Finish with the incoming route.
     _entranceCtrl = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 1300));
+      vsync: this,
+      duration: const Duration(milliseconds: 300),
+    );
 
     _titleFade = _interval(0.00, 0.35);
     _titleSlide = _slideInterval(0.00, 0.35);
@@ -69,16 +68,11 @@ class _SignupScreenState extends State<SignupScreen>
     _field4Slide = _slideInterval(0.58, 0.84);
     _btnFade = _interval(0.72, 1.00);
 
-    // Gradient shift (cycles)
-    _gradientCtrl = AnimationController(
-        vsync: this, duration: const Duration(seconds: 5))
-      ..repeat(reverse: true);
-    _gradientAnim =
-        CurvedAnimation(parent: _gradientCtrl, curve: Curves.easeInOut);
-
     // Shake (triggered on error)
     _shakeCtrl = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 550));
+      vsync: this,
+      duration: const Duration(milliseconds: 290),
+    );
     _shakeAnim = TweenSequence<double>([
       TweenSequenceItem(tween: Tween(begin: 0, end: -12), weight: 1),
       TweenSequenceItem(tween: Tween(begin: -12, end: 12), weight: 2),
@@ -107,12 +101,14 @@ class _SignupScreenState extends State<SignupScreen>
 
   Animation<Offset> _slideInterval(double start, double end) {
     return Tween<Offset>(
-      begin: const Offset(0, 0.18),
+      begin: const Offset(0, 0.06),
       end: Offset.zero,
-    ).animate(CurvedAnimation(
-      parent: _entranceCtrl,
-      curve: Interval(start, end, curve: Curves.easeOutCubic),
-    ));
+    ).animate(
+      CurvedAnimation(
+        parent: _entranceCtrl,
+        curve: Interval(start, end, curve: Curves.easeOutCubic),
+      ),
+    );
   }
 
   @override
@@ -122,7 +118,7 @@ class _SignupScreenState extends State<SignupScreen>
     _passwordCtrl.dispose();
     _confirmCtrl.dispose();
     _entranceCtrl.dispose();
-    _gradientCtrl.dispose();
+
     _shakeCtrl.dispose();
     super.dispose();
   }
@@ -149,12 +145,14 @@ class _SignupScreenState extends State<SignupScreen>
     } on AuthException catch (e) {
       if (mounted) {
         setState(() => _error = e.message);
-        _shakeCtrl.forward(from: 0);
+        if (!MediaQuery.disableAnimationsOf(context))
+          _shakeCtrl.forward(from: 0);
       }
     } catch (_) {
       if (mounted) {
         setState(() => _error = 'Something went wrong. Please try again.');
-        _shakeCtrl.forward(from: 0);
+        if (!MediaQuery.disableAnimationsOf(context))
+          _shakeCtrl.forward(from: 0);
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -163,48 +161,31 @@ class _SignupScreenState extends State<SignupScreen>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _gradientAnim,
-      builder: (context, child) {
-        final t = _gradientAnim.value;
-        return Scaffold(
-          backgroundColor: Color.lerp(
-            Theme.of(context).scaffoldBackgroundColor,
-            Theme.of(context).brightness == Brightness.dark
-                ? AppColors.background
-                : const Color(0xFFF0F2FA),
-            t * 0.3,
-          ),
-          appBar: AppBar(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            leading: IconButton(
-              icon: Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surface,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                      color: Theme.of(context)
-                          .colorScheme
-                          .outline
-                          .withOpacity(0.5)),
-                ),
-                child: Icon(Icons.arrow_back_ios_new_rounded,
-                    color: Theme.of(context)
-                        .colorScheme
-                        .onSurface
-                        .withOpacity(0.6),
-                    size: 14),
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        leading: IconButton(
+          icon: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: Theme.of(context).colorScheme.outline.withOpacity(0.5),
               ),
-              onPressed: () => Navigator.pop(context),
+            ),
+            child: Icon(
+              Icons.arrow_back_ios_new_rounded,
+              color: Theme.of(context).colorScheme.onSurface.withOpacity(0.6),
+              size: 14,
             ),
           ),
-          body: child!,
-        );
-      },
-      child: SafeArea(
+          onPressed: () => Navigator.pop(context),
+        ),
+      ),
+      body: SafeArea(
         top: false,
         child: SingleChildScrollView(
           physics: const BouncingScrollPhysics(),
@@ -230,9 +211,7 @@ class _SignupScreenState extends State<SignupScreen>
                         children: [
                           Text(
                             'Create Account',
-                            style: Theme.of(context)
-                                .textTheme
-                                .headlineMedium
+                            style: Theme.of(context).textTheme.headlineMedium
                                 ?.copyWith(
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: -0.5,
@@ -242,10 +221,9 @@ class _SignupScreenState extends State<SignupScreen>
                           Text(
                             'Start tracking your expenses today',
                             style: TextStyle(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurface
-                                  .withOpacity(0.5),
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurface.withOpacity(0.5),
                               fontSize: 15,
                             ),
                           ),
@@ -281,8 +259,9 @@ class _SignupScreenState extends State<SignupScreen>
                             decoration: const InputDecoration(
                               hintText: 'John Doe',
                               prefixIcon: Icon(
-                                  Icons.person_outline_rounded,
-                                  size: 20),
+                                Icons.person_outline_rounded,
+                                size: 20,
+                              ),
                             ),
                             validator: (v) => v == null || v.trim().isEmpty
                                 ? 'Name is required'
@@ -311,8 +290,7 @@ class _SignupScreenState extends State<SignupScreen>
                             textInputAction: TextInputAction.next,
                             decoration: const InputDecoration(
                               hintText: 'you@example.com',
-                              prefixIcon:
-                                  Icon(Icons.email_outlined, size: 20),
+                              prefixIcon: Icon(Icons.email_outlined, size: 20),
                             ),
                             validator: (v) {
                               if (v == null || v.trim().isEmpty)
@@ -345,16 +323,19 @@ class _SignupScreenState extends State<SignupScreen>
                             decoration: InputDecoration(
                               hintText: '••••••••',
                               prefixIcon: const Icon(
-                                  Icons.lock_outline_rounded,
-                                  size: 20),
+                                Icons.lock_outline_rounded,
+                                size: 20,
+                              ),
                               suffixIcon: IconButton(
                                 icon: Icon(
-                                    _obscurePassword
-                                        ? Icons.visibility_off_outlined
-                                        : Icons.visibility_outlined,
-                                    size: 20),
-                                onPressed: () => setState(() =>
-                                    _obscurePassword = !_obscurePassword),
+                                  _obscurePassword
+                                      ? Icons.visibility_off_outlined
+                                      : Icons.visibility_outlined,
+                                  size: 20,
+                                ),
+                                onPressed: () => setState(
+                                  () => _obscurePassword = !_obscurePassword,
+                                ),
                               ),
                             ),
                             validator: (v) {
@@ -388,16 +369,19 @@ class _SignupScreenState extends State<SignupScreen>
                             decoration: InputDecoration(
                               hintText: '••••••••',
                               prefixIcon: const Icon(
-                                  Icons.lock_outline_rounded,
-                                  size: 20),
+                                Icons.lock_outline_rounded,
+                                size: 20,
+                              ),
                               suffixIcon: IconButton(
                                 icon: Icon(
-                                    _obscureConfirm
-                                        ? Icons.visibility_off_outlined
-                                        : Icons.visibility_outlined,
-                                    size: 20),
+                                  _obscureConfirm
+                                      ? Icons.visibility_off_outlined
+                                      : Icons.visibility_outlined,
+                                  size: 20,
+                                ),
                                 onPressed: () => setState(
-                                    () => _obscureConfirm = !_obscureConfirm),
+                                  () => _obscureConfirm = !_obscureConfirm,
+                                ),
                               ),
                             ),
                             validator: (v) {
@@ -418,17 +402,17 @@ class _SignupScreenState extends State<SignupScreen>
                   FadeTransition(
                     opacity: _btnFade,
                     child: GestureDetector(
-                      onTapDown: (_) =>
-                          setState(() => _buttonPressed = true),
+                      onTapDown: (_) => setState(() => _buttonPressed = true),
                       onTapUp: (_) {
                         setState(() => _buttonPressed = false);
                         _signUp();
                       },
-                      onTapCancel: () =>
-                          setState(() => _buttonPressed = false),
+                      onTapCancel: () => setState(() => _buttonPressed = false),
                       child: AnimatedScale(
                         scale: _buttonPressed ? 0.96 : 1.0,
-                        duration: const Duration(milliseconds: 120),
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 120),
                         child: _buildPrimaryButton(
                           label: 'Create Account',
                           isLoading: _isLoading,
@@ -449,10 +433,9 @@ class _SignupScreenState extends State<SignupScreen>
                           Text(
                             'Already have an account?  ',
                             style: TextStyle(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurface
-                                  .withOpacity(0.5),
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurface.withOpacity(0.5),
                               fontSize: 14,
                             ),
                           ),
@@ -481,36 +464,42 @@ class _SignupScreenState extends State<SignupScreen>
   }
 
   Widget _buildLabel(String text) => Text(
-        text,
-        style: TextStyle(
-          color: Theme.of(context).colorScheme.onSurface.withOpacity(0.55),
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          letterSpacing: 0.3,
-        ),
-      );
+    text,
+    style: TextStyle(
+      color: Theme.of(context).colorScheme.onSurface.withOpacity(0.55),
+      fontSize: 13,
+      fontWeight: FontWeight.w600,
+      letterSpacing: 0.3,
+    ),
+  );
 
   Widget _buildErrorBanner(String msg) => Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: AppColors.accent.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-              color: AppColors.accent.withValues(alpha: 0.35), width: 1),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: AppColors.accent.withValues(alpha: 0.1),
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(
+        color: AppColors.accent.withValues(alpha: 0.35),
+        width: 1,
+      ),
+    ),
+    child: Row(
+      children: [
+        const Icon(
+          Icons.error_outline_rounded,
+          color: AppColors.accent,
+          size: 18,
         ),
-        child: Row(
-          children: [
-            const Icon(Icons.error_outline_rounded,
-                color: AppColors.accent, size: 18),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(msg,
-                  style:
-                      const TextStyle(color: AppColors.accent, fontSize: 13)),
-            ),
-          ],
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            msg,
+            style: const TextStyle(color: AppColors.accent, fontSize: 13),
+          ),
         ),
-      );
+      ],
+    ),
+  );
 
   Widget _buildPrimaryButton({
     required String label,
@@ -526,16 +515,19 @@ class _SignupScreenState extends State<SignupScreen>
           backgroundColor: Colors.transparent,
           shadowColor: Colors.transparent,
           padding: EdgeInsets.zero,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
         ),
         child: Ink(
           decoration: BoxDecoration(
             gradient: isLoading
-                ? LinearGradient(colors: [
-                    Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-                    Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-                  ])
+                ? LinearGradient(
+                    colors: [
+                      Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
+                      Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
+                    ],
+                  )
                 : AppColors.primaryGradient,
             borderRadius: BorderRadius.circular(16),
           ),
@@ -546,7 +538,9 @@ class _SignupScreenState extends State<SignupScreen>
                     width: 22,
                     height: 22,
                     child: CircularProgressIndicator(
-                        strokeWidth: 2.5, color: Colors.white),
+                      strokeWidth: 2.5,
+                      color: Colors.white,
+                    ),
                   )
                 : Text(
                     label,

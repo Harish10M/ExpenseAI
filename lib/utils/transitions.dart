@@ -1,3 +1,4 @@
+import 'motion.dart';
 import 'package:flutter/material.dart';
 import 'package:animations/animations.dart';
 
@@ -9,11 +10,11 @@ PageRouteBuilder<T> sharedAxisRoute<T>(
 }) {
   return PageRouteBuilder<T>(
     pageBuilder: (context, animation, secondary) => child,
-    transitionDuration: const Duration(milliseconds: 340),
-    reverseTransitionDuration: const Duration(milliseconds: 280),
+    transitionDuration: AppMotion.page,
+    reverseTransitionDuration: AppMotion.exit,
     transitionsBuilder: (context, animation, secondary, child) {
       // Respect reduced-motion accessibility setting
-      if (MediaQuery.of(context).disableAnimations) return child;
+      if (MediaQuery.disableAnimationsOf(context)) return child;
       return SharedAxisTransition(
         animation: animation,
         secondaryAnimation: secondary,
@@ -28,10 +29,10 @@ PageRouteBuilder<T> sharedAxisRoute<T>(
 PageRouteBuilder<T> fadeThroughRoute<T>(Widget child) {
   return PageRouteBuilder<T>(
     pageBuilder: (context, animation, secondary) => child,
-    transitionDuration: const Duration(milliseconds: 300),
-    reverseTransitionDuration: const Duration(milliseconds: 250),
+    transitionDuration: AppMotion.page,
+    reverseTransitionDuration: AppMotion.exit,
     transitionsBuilder: (context, animation, secondary, child) {
-      if (MediaQuery.of(context).disableAnimations) return child;
+      if (MediaQuery.disableAnimationsOf(context)) return child;
       return FadeThroughTransition(
         animation: animation,
         secondaryAnimation: secondary,

@@ -30,7 +30,7 @@ android {
 
     defaultConfig {
         applicationId = "com.expenseai.expense_tracker"
-        manifestPlaceholders["appLabel"] = if (isStage1TestBuild) "ExpenseAI Stage 1 Test" else "Spendly"
+        manifestPlaceholders["appLabel"] = if (isStage1TestBuild) "Kharchu Stage 1 Test" else "@string/app_name"
         if (isStage1TestBuild) {
             applicationIdSuffix = ".stage1test"
         }

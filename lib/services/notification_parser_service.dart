@@ -31,6 +31,11 @@ class NotificationParserService {
     caseSensitive: false,
   );
 
+  static final _unpostedPayment = RegExp(
+    r'\b(failed|declined|unsuccessful|pending|cancelled|canceled|reversed|scheduled|will be debited|will be deducted)\b',
+    caseSensitive: false,
+  );
+
   // ── Self-transfers & CC bill payments → ignore ───────────────────────────
   static final _selfTransferPattern = RegExp(
     r'\b(self transfer|transfer to self|own account|credit card bill|cc bill|cc payment|payment to (?:card|cc)|imps to self|neft to self|neftself|selfaccount)\b',
@@ -52,7 +57,7 @@ class NotificationParserService {
 
   // ── Debit keywords (used against noun-stripped text) ─────────────────────
   static final _debitPattern = RegExp(
-    r'\b(debited|spent|paid|payment|purchase|withdrawn|deducted|debit)\b',
+    r'\b(debited|spent|paid|payment|purchase|withdrawn|deducted|debit|sent)\b',
     caseSensitive: false,
   );
 
@@ -124,7 +129,7 @@ class NotificationParserService {
     final text = '$title $body';
 
     // ── Guard 1: OTP / verification notifications → always ignore ────────
-    if (_otpPattern.hasMatch(text)) return null;
+    if (_otpPattern.hasMatch(text) || _unpostedPayment.hasMatch(text)) return null;
 
     // ── Guard 2: Self-transfers & CC bill payments → ignore ──────────────
     if (_selfTransferPattern.hasMatch(text)) return null;

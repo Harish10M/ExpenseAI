@@ -1,6 +1,7 @@
+import 'allocation.dart';
 import 'category.dart';
 
-enum ExpenseSource { manual, notification, receipt }
+enum ExpenseSource { manual, notification, receipt, sms }
 
 enum ExpenseReviewStatus { confirmed, needsReview }
 
@@ -9,7 +10,11 @@ class Expense {
   final int revision;
   final String id;
   final String title;
-  final double amount;
+  final double grossAmount;
+  final Allocation? allocation;
+  int get grossPaise => (grossAmount * 100).round();
+  double get amount =>
+      allocation == null ? grossAmount : allocation!.personal(grossPaise) / 100;
   final ExpenseCategory category;
   final DateTime date;
   final String? notes;
@@ -29,7 +34,8 @@ class Expense {
     this.revision = 0,
     required this.id,
     required this.title,
-    required this.amount,
+    required double amount,
+    this.allocation,
     required this.category,
     required this.date,
     this.notes,
@@ -38,10 +44,18 @@ class Expense {
     this.customCategoryId,
     this.source = ExpenseSource.manual,
     this.reviewStatus = ExpenseReviewStatus.confirmed,
-  }) : createdAt = createdAt ?? DateTime.now();
+  }) : grossAmount = amount,
+       createdAt = createdAt ?? DateTime.now() {
+    if (allocation != null && category == ExpenseCategory.income)
+      throw ArgumentError('Cannot split income');
+    allocation?.validate(grossPaise);
+  }
 
   factory Expense.fromJson(Map<String, dynamic> json) {
     return Expense(
+      allocation: json['allocation'] == null
+          ? null
+          : Allocation.fromJson(json['allocation'] as Map),
       revision: (json['revision'] as num?)?.toInt() ?? 0,
       id: json['id'] as String,
       title: json['title'] as String,
@@ -94,7 +108,8 @@ class Expense {
       'revision': revision,
       'id': id,
       'title': title,
-      'amount': amount,
+      'amount': grossAmount,
+      'allocation': allocation?.toJson(),
       'category': category.name,
       'date': date.toIso8601String(),
       'notes': notes,
@@ -110,6 +125,8 @@ class Expense {
     String? id,
     String? title,
     double? amount,
+    Allocation? allocation,
+    bool clearAllocation = false,
     ExpenseCategory? category,
     DateTime? date,
     String? notes,
@@ -123,7 +140,8 @@ class Expense {
       revision: revision,
       id: id ?? this.id,
       title: title ?? this.title,
-      amount: amount ?? this.amount,
+      amount: amount ?? grossAmount,
+      allocation: clearAllocation ? null : allocation ?? this.allocation,
       category: category ?? this.category,
       date: date ?? this.date,
       notes: notes ?? this.notes,

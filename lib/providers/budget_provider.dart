@@ -12,9 +12,12 @@ class BudgetProvider extends ChangeNotifier {
 
   List<Budget> _budgets = [];
   bool _isLoading = false;
+  String? _loadError;
+  int _loadEpoch = 0;
 
   List<Budget> get budgets => _budgets;
   bool get isLoading => _isLoading;
+  String? get loadError => _loadError;
 
   BudgetProvider() {
     // Load if already signed in
@@ -32,18 +35,34 @@ class BudgetProvider extends ChangeNotifier {
   }
 
   void reset() {
+    _loadEpoch++;
+    _loadError = null;
     _budgets = [];
     _isLoading = false;
     notifyListeners();
   }
 
   Future<void> loadBudgets() async {
+    final epoch = ++_loadEpoch;
     final now = DateTime.now();
+    _loadError = null;
     _isLoading = true;
     notifyListeners();
-    _budgets = await _service.getBudgets(month: now.month, year: now.year);
-    _isLoading = false;
-    notifyListeners();
+    try {
+      final loaded = await _service.getBudgets(
+        month: now.month,
+        year: now.year,
+      );
+      if (epoch == _loadEpoch) _budgets = loaded;
+    } catch (_) {
+      if (epoch == _loadEpoch)
+        _loadError = 'Could not load your monthly limit.';
+    } finally {
+      if (epoch == _loadEpoch) {
+        _isLoading = false;
+        notifyListeners();
+      }
+    }
   }
 
   Budget? getBudgetFor(String category) {
@@ -62,8 +81,10 @@ class BudgetProvider extends ChangeNotifier {
     final overall = getBudgetAmount(overallCategory);
     if (overall > 0) return overall;
     return _budgets
-        .where((budget) =>
-            budget.category != overallCategory && budget.category != 'income')
+        .where(
+          (budget) =>
+              budget.category != overallCategory && budget.category != 'income',
+        )
         .fold<double>(0, (sum, budget) => sum + budget.amount);
   }
 

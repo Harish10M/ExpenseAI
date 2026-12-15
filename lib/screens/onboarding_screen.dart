@@ -1,740 +1,630 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/budget_provider.dart';
-import '../utils/constants.dart';
+import '../providers/expense_provider.dart';
+import '../services/money_plan.dart';
+import '../utils/formatters.dart';
+import '../widgets/budget_status_card.dart';
+import '../widgets/money_form.dart';
 
-/// 3-screen onboarding flow shown only on first launch.
-/// Stores completion flag in SharedPreferences ('onboarding_done').
 class OnboardingScreen extends StatefulWidget {
-  final VoidCallback onComplete;
-
-  const OnboardingScreen({super.key, required this.onComplete});
-
+  const OnboardingScreen({super.key, required this.onComplete})
+    : editing = false;
+  const OnboardingScreen.editBudget({super.key})
+    : editing = true,
+      onComplete = null;
+  final VoidCallback? onComplete;
+  final bool editing;
+  static const _completionKey = 'onboarding_done';
+  static Future<bool> shouldShow() async =>
+      !((await SharedPreferences.getInstance()).getBool(_completionKey) ??
+          false);
   @override
-  State<OnboardingScreen> createState() => _OnboardingScreenState();
-
-  static Future<bool> shouldShow() async {
-    final prefs = await SharedPreferences.getInstance();
-    return !(prefs.getBool('onboarding_done') ?? false);
-  }
+  State<OnboardingScreen> createState() => _SetupState();
 }
 
-class _OnboardingScreenState extends State<OnboardingScreen>
-    with TickerProviderStateMixin {
-  final _pageCtrl = PageController();
-  final _budgetCtrl = TextEditingController();
-  final FocusNode _budgetFocusNode = FocusNode();
-  int _currentPage = 0;
-  bool _isCompleting = false;
-  String? _budgetError;
+enum _Step { cycle, amount, savings, tracking }
 
-  static const _totalPages = 3;
-
-  late List<AnimationController> _pageAnimCtrls;
-
+class _SetupState extends State<OnboardingScreen> with WidgetsBindingObserver {
+  final amount = TextEditingController();
+  final target = TextEditingController();
+  _Step step = _Step.cycle;
+  int payday = 1;
+  bool busy = false, opening = false, skipped = false;
+  String? error;
+  int? value(TextEditingController c) => paise(c.text.replaceAll(',', ''));
+  int get budget => value(amount) ?? 0;
+  int get savings => value(target) ?? 0;
+  String input(int n) =>
+      n == 0 ? '' : (n / 100).toStringAsFixed(n % 100 == 0 ? 0 : 2);
   @override
   void initState() {
     super.initState();
-    _budgetFocusNode.addListener(() => setState(() {}));
-
-    _pageAnimCtrls = List.generate(
-      _totalPages,
-      (_) => AnimationController(
-          vsync: this, duration: const Duration(milliseconds: 1000)),
-    );
-
-    _pageAnimCtrls[0].forward();
-
-    // Trigger frame updates for PageView parallax when controller is created
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _pageCtrl.addListener(() {
-        setState(() {});
-      });
-    });
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.editing) {
+      final plan = context.read<ExpenseProvider>().plan;
+      payday = plan?.payday ?? 1;
+      final monthly = (context.read<BudgetProvider>().totalMonthlyBudget * 100)
+          .round();
+      amount.text = input(
+        payday == 1 && monthly > 0 ? monthly : plan?.limit ?? 0,
+      );
+      target.text = input(plan?.reserve ?? 0);
+    }
   }
 
   @override
   void dispose() {
-    _pageCtrl.dispose();
-    _budgetCtrl.dispose();
-    _budgetFocusNode.dispose();
-    for (final c in _pageAnimCtrls) c.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    amount.dispose();
+    target.dispose();
     super.dispose();
   }
 
-  Future<void> _markComplete({bool saveBudget = true}) async {
-    if (_isCompleting) return;
-
-    final normalized = _budgetCtrl.text.trim().replaceAll(',', '');
-    final budget = normalized.isEmpty ? null : double.tryParse(normalized);
-    if (saveBudget &&
-        normalized.isNotEmpty &&
-        (budget == null || budget <= 0)) {
-      setState(() {
-        _budgetError = 'Enter a valid monthly budget greater than zero.';
-        _currentPage = 1;
-      });
-      await _pageCtrl.animateToPage(
-        1,
-        duration: const Duration(milliseconds: 400),
-        curve: Curves.easeOutCubic,
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && opening) {
+      opening = false;
+      unawaited(
+        context.read<ExpenseProvider>().recheckNotificationPermission(),
       );
+    }
+  }
+
+  void go(_Step next) {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      step = next;
+      error = null;
+    });
+  }
+
+  void back() {
+    if (busy) return;
+    if (step == _Step.cycle) {
+      Navigator.maybePop(context);
       return;
     }
+    go(skipped ? _Step.cycle : _Step.values[step.index - 1]);
+    skipped = false;
+  }
 
-    setState(() {
-      _isCompleting = true;
-      _budgetError = null;
-    });
-
-    if (saveBudget && budget != null) {
-      final saved =
-          await context.read<BudgetProvider>().setOverallBudget(budget);
-      if (!saved) {
-        if (!mounted) return;
-        setState(() => _isCompleting = false);
+  Future<void> pickDay() async {
+    final day = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(
+            children: [
+              Text(
+                'Which day do you get paid?',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 6),
+              const Text('For shorter months, we’ll use the last day.'),
+              const SizedBox(height: 16),
+              Wrap(
+                alignment: WrapAlignment.center,
+                children: [
+                  for (int d = 1; d <= 31; d++)
+                    SizedBox.square(
+                      dimension: 48,
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                          backgroundColor: d == payday
+                              ? Theme.of(context).colorScheme.primaryContainer
+                              : null,
+                          padding: EdgeInsets.zero,
+                        ),
+                        onPressed: () => Navigator.pop(context, d),
+                        child: Text('$d'),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (day != null && mounted) {
+      setState(() => payday = day);
+      if (day == 1)
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text(
-              'Your budget could not be saved. Check your connection or skip for now.',
-            ),
+            content: Text('Payday on the 1st follows the calendar month.'),
           ),
         );
+    }
+  }
+
+  Future<void> next() async {
+    if (busy) return;
+    switch (step) {
+      case _Step.cycle:
+        go(_Step.amount);
+        return;
+      case _Step.amount:
+        if (budget <= 0) {
+          setState(
+            () => error =
+                'Enter a budget greater than zero, with up to two decimal places.',
+          );
+          return;
+        }
+        go(_Step.savings);
+        return;
+      case _Step.savings:
+        if ((target.text.trim().isNotEmpty && value(target) == null) ||
+            savings > budget) {
+          setState(
+            () => error =
+                'Enter a target up to ${money(budget)} or leave it empty.',
+          );
+          return;
+        }
+        if (widget.editing) {
+          await finish();
+        } else {
+          go(_Step.tracking);
+        }
+        return;
+      case _Step.tracking:
+        final expenses = context.read<ExpenseProvider>();
+        if (expenses.hasNotificationPermission) {
+          await finish();
+          return;
+        }
+        setState(() {
+          busy = true;
+          error = null;
+          opening = true;
+        });
+        try {
+          await expenses.requestNotificationPermission();
+        } catch (_) {
+          opening = false;
+          if (mounted)
+            setState(
+              () => error =
+                  'Could not open Android settings. You can continue manually.',
+            );
+        } finally {
+          if (mounted) setState(() => busy = false);
+        }
+    }
+  }
+
+  Future<void> finish() async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    final data = context.read<ExpenseProvider>();
+    final budgets = context.read<BudgetProvider>();
+    try {
+      if (!skipped) {
+        final plan = data.plan;
+        if (plan == null) {
+          if (!data.isLoading) unawaited(data.loadData());
+          setState(() {
+            step = _Step.savings;
+            error = 'Could not load your budget settings. Please retry.';
+          });
+          return;
+        }
+        final session = data.transactionImportSession;
+        if (payday == 1 && !await budgets.setOverallBudget(budget / 100)) {
+          if (mounted)
+            setState(() {
+              step = _Step.amount;
+              error =
+                  'Could not save your budget. Check your connection and try again.';
+            });
+          return;
+        }
+        if (!mounted || session != data.transactionImportSession) return;
+        try {
+          await data.changePlan((p) {
+            p.payday = payday;
+            p.limit = budget;
+            p.reserve = savings;
+          });
+        } catch (_) {
+          if (mounted)
+            setState(() {
+              step = _Step.savings;
+              error = payday == 1
+                  ? 'Monthly amount saved. Try again to save the reset date and target.'
+                  : 'Could not save your budget. Please retry.';
+            });
+          return;
+        }
+        if (!mounted || session != data.transactionImportSession) return;
+      }
+      if (widget.editing) {
+        Navigator.pop(context);
         return;
       }
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.setBool(OnboardingScreen._completionKey, true))
+        throw StateError('Setup incomplete');
+      if (mounted) widget.onComplete!();
+    } catch (_) {
+      if (mounted) setState(() => error = 'Could not finish setup. Try again.');
+    } finally {
+      if (mounted) setState(() => busy = false);
     }
-
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('onboarding_done', true);
-    if (mounted) widget.onComplete();
-  }
-
-  void _next() {
-    if (_currentPage < _totalPages - 1) {
-      _pageCtrl.nextPage(
-          duration: const Duration(milliseconds: 500),
-          curve: Curves.easeInOutCubic);
-    } else {
-      _markComplete();
-    }
-  }
-
-  Widget _buildParallaxItem({
-    required int pageIndex,
-    required Widget child,
-  }) {
-    double offset = 0.0;
-    if (_pageCtrl.hasClients && _pageCtrl.position.haveDimensions) {
-      final page = _pageCtrl.page ?? 0.0;
-      offset = (page - pageIndex) * 70.0; // Parallax translation speed
-    }
-    return Transform.translate(
-      offset: Offset(offset, 0.0),
-      child: child,
-    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-
-    return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      body: Stack(
-        children: [
-          // ── Pages ────────────────────────────────────────────────────
-          PageView(
-            controller: _pageCtrl,
-            onPageChanged: (i) {
-              setState(() => _currentPage = i);
-              _pageAnimCtrls[i].forward(from: 0);
-            },
-            children: [
-              _buildWelcomePage(cs),
-              _buildBudgetPage(cs),
-              _buildNotifPage(cs),
-            ],
+    final t = Theme.of(context), cs = t.colorScheme;
+    final data = context.watch<ExpenseProvider>();
+    final tracking = step == _Step.tracking && data.hasNotificationPermission;
+    final now = DateTime.now();
+    final draft = MoneyPlan()
+      ..payday = payday
+      ..limit = budget
+      ..reserve = savings;
+    draft.bills.addAll(data.plan?.bills ?? const <Bill>[]);
+    final p = draft.period(now, data.expenses, budget);
+    final fmt = DateFormat('d MMM');
+    final dates = '${fmt.format(p.start)} – ${fmt.format(p.lastDay)}';
+    final count = widget.editing ? 3 : 4;
+    final title = switch (step) {
+      _Step.cycle => 'When should your budget reset?',
+      _Step.amount => 'What’s your total budget?',
+      _Step.savings => 'Want to save some of it?',
+      _Step.tracking =>
+        tracking ? 'Automatic tracking is on' : 'Track spending automatically?',
+    };
+    final hint = switch (step) {
+      _Step.cycle =>
+        'Choose the first day of your budget. You can change it anytime.',
+      _Step.amount =>
+        'Enter the total for $dates, including anything you want to save.',
+      _Step.savings =>
+        'Enter what you want left by ${fmt.format(p.lastDay)}, or leave it blank.',
+      _Step.tracking =>
+        tracking
+            ? 'Kharchu can now record supported bank and UPI payments.'
+            : 'Notification access lets Kharchu log supported bank and UPI payments. Saved details sync to your account. You can also enter payments yourself.',
+    };
+    final button = switch (step) {
+      _Step.tracking => tracking ? 'Finish setup' : 'Open Android settings',
+      _Step.savings when widget.editing => 'Save budget',
+      _ => 'Next',
+    };
+    final field = step == _Step.amount ? amount : target;
+    final artwork =
+        MediaQuery.sizeOf(context).height >= 680 &&
+        MediaQuery.viewInsetsOf(context).bottom == 0 &&
+        MediaQuery.textScalerOf(context).scale(16) < 21;
+    final remaining = budget - p.spent;
+    final suffix = switch (payday) {
+      1 || 21 || 31 => 'st',
+      2 || 22 => 'nd',
+      3 || 23 => 'rd',
+      _ => 'th',
+    };
+    final canEstimate =
+        !data.isLoading && data.captureError == null && data.loadError == null;
+    Widget option(
+      bool active,
+      IconData icon,
+      String label,
+      String detail,
+      VoidCallback tap,
+    ) => Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Semantics(
+        selected: active,
+        child: Material(
+          color: active ? cs.primary.withValues(alpha: .1) : cs.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(color: active ? cs.primary : cs.outlineVariant),
           ),
-
-          // ── Skip button ──────────────────────────────────────────────
-          SafeArea(
-            child: Align(
-              alignment: Alignment.topRight,
-              child: Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: TextButton(
-                  onPressed: _isCompleting
-                      ? null
-                      : () => _markComplete(saveBudget: false),
-                  child: Text('Skip',
-                      style: TextStyle(
-                          color: cs.onSurface.withOpacity(0.4),
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700)),
-                ),
-              ),
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 8,
             ),
-          ),
-
-          // ── Bottom controls ──────────────────────────────────────────
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // Dot indicators with premium glowing shadow
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: List.generate(_totalPages, (i) {
-                        final isActive = _currentPage == i;
-                        return AnimatedContainer(
-                          duration: const Duration(milliseconds: 350),
-                          curve: Curves.easeOutCubic,
-                          margin: const EdgeInsets.symmetric(horizontal: 4),
-                          width: isActive ? 24 : 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            gradient:
-                                isActive ? AppColors.primaryGradient : null,
-                            color: isActive
-                                ? null
-                                : cs.onSurface.withOpacity(0.15),
-                            borderRadius: BorderRadius.circular(4),
-                            boxShadow: isActive
-                                ? [
-                                    BoxShadow(
-                                      color: AppColors.primaryStart
-                                          .withOpacity(0.35),
-                                      blurRadius: 8,
-                                      spreadRadius: 1,
-                                    ),
-                                  ]
-                                : [],
-                          ),
-                        );
-                      }),
-                    ),
-                    const SizedBox(height: 24),
-                    // CTA
-                    SizedBox(
-                      width: double.infinity,
-                      height: 56,
-                      child: ElevatedButton(
-                        onPressed: _isCompleting ? null : _next,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.transparent,
-                          shadowColor: Colors.transparent,
-                          padding: EdgeInsets.zero,
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16)),
-                        ),
-                        child: Ink(
-                          decoration: BoxDecoration(
-                            gradient: AppColors.primaryGradient,
-                            borderRadius: BorderRadius.circular(16),
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppColors.primaryStart.withOpacity(0.2),
-                                blurRadius: 15,
-                                offset: const Offset(0, 5),
-                              ),
-                            ],
-                          ),
-                          child: Container(
-                            alignment: Alignment.center,
-                            child: _isCompleting
-                                ? const SizedBox(
-                                    width: 22,
-                                    height: 22,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                : Text(
-                                    _currentPage == _totalPages - 1
-                                        ? 'Get Started'
-                                        : 'Continue',
-                                    style: const TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 0.5,
-                                        color: Colors.white),
-                                  ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
             ),
+            leading: Icon(
+              icon,
+              color: active ? cs.primary : cs.onSurfaceVariant,
+            ),
+            title: Text(label),
+            subtitle: Text(detail),
+            trailing: Icon(
+              active ? Icons.check_circle : Icons.circle_outlined,
+              color: active ? cs.primary : cs.outline,
+            ),
+            onTap: tap,
           ),
-        ],
+        ),
       ),
     );
-  }
-
-  // ── Page 1: Welcome ──────────────────────────────────────────────────────
-
-  Widget _buildWelcomePage(ColorScheme cs) {
-    final ctrl = _pageAnimCtrls[0];
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(32, 0, 32, 160),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          _buildParallaxItem(
-            pageIndex: 0,
-            child: StaggeredEntrance(
-              pageIndex: 0,
-              itemIndex: 0,
-              controller: ctrl,
-              child: Container(
-                width: 100,
-                height: 100,
-                decoration: BoxDecoration(
-                  gradient: AppColors.primaryGradient,
-                  borderRadius: BorderRadius.circular(32),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.primaryStart.withOpacity(0.35),
-                      blurRadius: 40,
-                      spreadRadius: -5,
-                      offset: const Offset(0, 15),
-                    ),
-                  ],
-                ),
-                child: const Icon(Icons.account_balance_wallet_rounded,
-                    color: Colors.white, size: 48),
-              ),
-            ),
-          ),
-          const SizedBox(height: 40),
-          StaggeredEntrance(
-            pageIndex: 0,
-            itemIndex: 1,
-            controller: ctrl,
-            child: ShaderMask(
-              shaderCallback: (b) => AppColors.primaryGradient.createShader(b),
-              child: const Text(
-                'Welcome to\nExpenseAI',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                    fontSize: 36,
-                    fontWeight: FontWeight.w900,
-                    color: Colors.white,
-                    letterSpacing: -1,
-                    height: 1.25),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          StaggeredEntrance(
-            pageIndex: 0,
-            itemIndex: 2,
-            controller: ctrl,
-            child: Text(
-              'Smart spending tracking with\nAI-powered insights',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                  color: cs.onSurface.withOpacity(0.55),
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  height: 1.55),
-            ),
-          ),
-          const SizedBox(height: 40),
-          StaggeredEntrance(
-            pageIndex: 0,
-            itemIndex: 3,
-            controller: ctrl,
-            child: _bullet('🤖', 'AI expense categorization', cs),
-          ),
-          const SizedBox(height: 14),
-          StaggeredEntrance(
-            pageIndex: 0,
-            itemIndex: 4,
-            controller: ctrl,
-            child: _bullet('📊', 'Smart budget suggestions', cs),
-          ),
-          const SizedBox(height: 14),
-          StaggeredEntrance(
-            pageIndex: 0,
-            itemIndex: 5,
-            controller: ctrl,
-            child: _bullet('🔔', 'Auto-track from notifications', cs),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ── Page 2: Monthly Budget ───────────────────────────────────────────────
-
-  Widget _buildBudgetPage(ColorScheme cs) {
-    final ctrl = _pageAnimCtrls[1];
-    final isFocused = _budgetFocusNode.hasFocus;
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(32, 90, 32, 180),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildParallaxItem(
-            pageIndex: 1,
-            child: StaggeredEntrance(
-              pageIndex: 1,
-              itemIndex: 0,
-              controller: ctrl,
-              child: Container(
-                width: 72,
-                height: 72,
-                decoration: BoxDecoration(
-                  color: AppColors.accentAlt.withOpacity(0.12),
-                  borderRadius: BorderRadius.circular(22),
-                ),
-                child: const Icon(Icons.savings_rounded,
-                    color: AppColors.accentAlt, size: 36),
-              ),
-            ),
-          ),
-          const SizedBox(height: 32),
-          StaggeredEntrance(
-            pageIndex: 1,
-            itemIndex: 1,
-            controller: ctrl,
-            child: Text('Set Your\nMonthly Budget',
-                style: TextStyle(
-                    color: cs.onSurface,
-                    fontSize: 30,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -0.5,
-                    height: 1.25)),
-          ),
-          const SizedBox(height: 12),
-          StaggeredEntrance(
-            pageIndex: 1,
-            itemIndex: 2,
-            controller: ctrl,
-            child: Text(
-              'Helps us track spending and alert you before you overspend.',
-              style: TextStyle(
-                  color: cs.onSurface.withOpacity(0.5),
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  height: 1.5),
-            ),
-          ),
-          const SizedBox(height: 36),
-          StaggeredEntrance(
-            pageIndex: 1,
-            itemIndex: 3,
-            controller: ctrl,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 250),
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: cs.surface.withOpacity(0.8),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: isFocused
-                      ? AppColors.accentAlt.withOpacity(0.5)
-                      : cs.outline.withOpacity(0.12),
-                ),
-                boxShadow: isFocused
-                    ? [
-                        BoxShadow(
-                          color: AppColors.accentAlt.withOpacity(0.15),
-                          blurRadius: 15,
-                          spreadRadius: 1,
-                        ),
-                      ]
-                    : [],
-              ),
+    return PopScope(
+      canPop: step == _Step.cycle && !busy,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && step != _Step.cycle) back();
+      },
+      child: Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 500),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Monthly limit',
-                      style: TextStyle(
-                          color: cs.onSurface.withOpacity(0.45),
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.5)),
-                  const SizedBox(height: 12),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      ShaderMask(
-                        shaderCallback: (b) =>
-                            AppColors.goldGradient.createShader(b),
-                        child: const Text('₹',
-                            style: TextStyle(
-                                fontSize: 28,
-                                fontWeight: FontWeight.w400,
-                                color: Colors.white,
-                                height: 1.4)),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: _budgetCtrl,
-                          focusNode: _budgetFocusNode,
-                          keyboardType: TextInputType.number,
-                          style: TextStyle(
-                              color: cs.onSurface,
-                              fontSize: 34,
-                              fontWeight: FontWeight.w900),
-                          decoration: InputDecoration(
-                            errorText: _budgetError,
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            hintText: '20,000',
-                            hintStyle: TextStyle(
-                                color: cs.onSurface.withOpacity(0.2),
-                                fontSize: 34,
-                                fontWeight: FontWeight.w900),
-                            contentPadding: EdgeInsets.zero,
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 6, 20, 0),
+                    child: Row(
+                      children: [
+                        if (widget.editing || step != _Step.cycle)
+                          IconButton(
+                            tooltip: 'Back',
+                            onPressed: busy ? null : back,
+                            icon: const BackButtonIcon(),
+                          )
+                        else
+                          const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            [
+                              'Budget cycle',
+                              'Budget amount',
+                              'Savings target',
+                              'Payment tracking',
+                            ][step.index],
+                            style: t.textTheme.titleSmall,
                           ),
                         ),
-                      ),
-                    ],
+                        Text(
+                          '${step.index + 1} of $count',
+                          style: t.textTheme.labelLarge?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          StaggeredEntrance(
-            pageIndex: 1,
-            itemIndex: 4,
-            controller: ctrl,
-            child: Text('You can set per-category budgets later in Settings.',
-                style: TextStyle(
-                    color: cs.onSurface.withOpacity(0.38),
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ── Page 3: Notifications ────────────────────────────────────────────────
-
-  Widget _buildNotifPage(ColorScheme cs) {
-    final ctrl = _pageAnimCtrls[2];
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(32, 90, 32, 180),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildParallaxItem(
-            pageIndex: 2,
-            child: StaggeredEntrance(
-              pageIndex: 2,
-              itemIndex: 0,
-              controller: ctrl,
-              child: Container(
-                width: 72,
-                height: 72,
-                decoration: BoxDecoration(
-                  color: AppColors.success.withOpacity(0.12),
-                  borderRadius: BorderRadius.circular(22),
-                ),
-                child: const Icon(Icons.notifications_active_rounded,
-                    color: AppColors.success, size: 36),
-              ),
-            ),
-          ),
-          const SizedBox(height: 32),
-          StaggeredEntrance(
-            pageIndex: 2,
-            itemIndex: 1,
-            controller: ctrl,
-            child: Text('Auto-Track\nExpenses',
-                style: TextStyle(
-                    color: cs.onSurface,
-                    fontSize: 30,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -0.5,
-                    height: 1.25)),
-          ),
-          const SizedBox(height: 12),
-          StaggeredEntrance(
-            pageIndex: 2,
-            itemIndex: 2,
-            controller: ctrl,
-            child: Text(
-              'Enable notification access to automatically detect and log UPI & bank transactions.',
-              style: TextStyle(
-                  color: cs.onSurface.withOpacity(0.5),
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  height: 1.5),
-            ),
-          ),
-          const SizedBox(height: 36),
-          StaggeredEntrance(
-            pageIndex: 2,
-            itemIndex: 3,
-            controller: ctrl,
-            child: _notifRow(Icons.bolt_rounded, AppColors.accentAlt,
-                'Instant Detection', 'Captured the moment payment happens', cs),
-          ),
-          const SizedBox(height: 16),
-          StaggeredEntrance(
-            pageIndex: 2,
-            itemIndex: 4,
-            controller: ctrl,
-            child: _notifRow(Icons.privacy_tip_rounded, AppColors.primaryStart,
-                'Private & Secure', 'Only payment notifications processed', cs),
-          ),
-          const SizedBox(height: 16),
-          StaggeredEntrance(
-            pageIndex: 2,
-            itemIndex: 5,
-            controller: ctrl,
-            child: _notifRow(Icons.category_rounded, AppColors.primaryEnd,
-                'Auto-Categorized', 'Merchants matched to categories', cs),
-          ),
-          const SizedBox(height: 28),
-          StaggeredEntrance(
-            pageIndex: 2,
-            itemIndex: 6,
-            controller: ctrl,
-            child: Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppColors.success.withOpacity(0.08),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.success.withOpacity(0.2)),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.info_outline_rounded,
-                      color: AppColors.success, size: 16),
-                  const SizedBox(width: 10),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
+                    child: LinearProgressIndicator(
+                      value: (step.index + 1) / count,
+                      borderRadius: BorderRadius.circular(6),
+                      semanticsLabel: 'Setup progress',
+                    ),
+                  ),
                   Expanded(
-                    child: Text(
-                      'After "Get Started", grant notification access in your device Settings.',
-                      style: TextStyle(
-                          color: cs.onSurface.withOpacity(0.65),
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          height: 1.45),
+                    child: ListView(
+                      key: ValueKey(step),
+                      padding: const EdgeInsets.fromLTRB(24, 26, 24, 20),
+                      children: [
+                        // Keep the field at the same list index when the keyboard
+                        // hides the illustration, so Flutter retains its focus.
+                        Visibility(
+                          visible: artwork && step != _Step.savings,
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 16),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Image.asset(
+                                step == _Step.tracking
+                                    ? 'assets/auth/setup-tracking.png'
+                                    : 'assets/auth/setup-budget.png',
+                                height: step == _Step.cycle ? 78 : 96,
+                                excludeFromSemantics: true,
+                              ),
+                            ),
+                          ),
+                        ),
+                        Semantics(
+                          header: true,
+                          liveRegion: true,
+                          child: Text(
+                            title,
+                            style: t.textTheme.headlineMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              height: 1.12,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          hint,
+                          style: t.textTheme.bodyLarge?.copyWith(
+                            color: cs.onSurfaceVariant,
+                            height: 1.4,
+                          ),
+                        ),
+                        const SizedBox(height: 24),
+                        if (step == _Step.cycle) ...[
+                          option(
+                            payday == 1,
+                            Icons.calendar_month_outlined,
+                            'Calendar month',
+                            'Starts on the 1st',
+                            () => setState(() => payday = 1),
+                          ),
+                          option(
+                            payday != 1,
+                            Icons.account_balance_wallet_outlined,
+                            'On payday',
+                            payday == 1
+                                ? 'Choose a day of the month'
+                                : 'Starts on the $payday$suffix',
+                            pickDay,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'This budget covers $dates.',
+                            style: t.textTheme.bodyMedium,
+                          ),
+                        ] else if (step != _Step.tracking) ...[
+                          TextField(
+                            controller: field,
+                            enabled: !busy,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            textInputAction: step == _Step.amount
+                                ? TextInputAction.next
+                                : TextInputAction.done,
+                            onSubmitted: (_) {
+                              if (step == _Step.amount)
+                                next();
+                              else
+                                FocusScope.of(context).unfocus();
+                            },
+                            onChanged: (_) => setState(() => error = null),
+                            style: t.textTheme.headlineMedium,
+                            decoration: InputDecoration(
+                              labelText: step == _Step.amount
+                                  ? 'Total budget'
+                                  : 'Savings target (optional)',
+                              floatingLabelBehavior:
+                                  FloatingLabelBehavior.always,
+                              prefixText: '${CurrencyFormatter.symbol} ',
+                              hintText: step == _Step.amount ? '20,000' : '0',
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                            ),
+                          ),
+                          if (step == _Step.amount &&
+                              budget > 0 &&
+                              canEstimate) ...[
+                            const SizedBox(height: 20),
+                            Text(
+                              '${money(p.spent)} already spent',
+                              style: t.textTheme.bodyMedium?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              remaining >= 0
+                                  ? '${money(remaining)} left until ${fmt.format(p.end)}'
+                                  : '${money(-remaining)} over this budget',
+                              style: t.textTheme.titleLarge,
+                            ),
+                          ],
+                          if (step == _Step.savings) ...[
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              children: [
+                                for (final percent in [0, 10, 20, 30])
+                                  ChoiceChip(
+                                    showCheckmark: false,
+                                    labelPadding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                    ),
+                                    labelStyle: t.textTheme.labelLarge
+                                        ?.copyWith(color: cs.onSurface),
+                                    label: Text(
+                                      percent == 0 ? 'None' : '$percent%',
+                                    ),
+                                    selected: (percent == 0
+                                        ? target.text.isEmpty
+                                        : savings ==
+                                              (budget * percent / 100).round()),
+                                    onSelected: busy
+                                        ? null
+                                        : (_) => setState(() {
+                                            target.text = input(
+                                              (budget * percent / 100).round(),
+                                            );
+                                            error = null;
+                                          }),
+                                  ),
+                              ],
+                            ),
+                            const Divider(height: 32),
+                            Text(
+                              '${money(budget)} budget · ${money(p.spent)} spent',
+                              style: t.textTheme.titleSmall,
+                            ),
+                            if (canEstimate && savings <= budget)
+                              DailyAmounts(p)
+                            else if (savings <= budget)
+                              const Text(
+                                'Daily amounts will appear once spending is available.',
+                              ),
+                            const SizedBox(height: 12),
+                            Text(
+                              'These amounts adjust as you spend. No money is moved.',
+                              style: t.textTheme.bodySmall?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ],
+                        if (error != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                error!,
+                                style: TextStyle(color: cs.error),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 6, 24, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        FilledButton(
+                          onPressed: busy ? null : next,
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(0, 52),
+                          ),
+                          child: Text(
+                            busy ? 'Please wait…' : button,
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                        if (!widget.editing && step == _Step.cycle)
+                          TextButton(
+                            onPressed: busy
+                                ? null
+                                : () {
+                                    skipped = true;
+                                    go(_Step.tracking);
+                                  },
+                            child: const Text('Skip budget setup'),
+                          ),
+                        if (step == _Step.tracking && !tracking)
+                          TextButton(
+                            onPressed: busy ? null : finish,
+                            child: const Text('Enter payments manually'),
+                          ),
+                      ],
                     ),
                   ),
                 ],
               ),
             ),
           ),
-        ],
-      ),
-    );
-  }
-
-  // ── Helpers ──────────────────────────────────────────────────────────────
-
-  Widget _bullet(String emoji, String label, ColorScheme cs) {
-    return Row(
-      children: [
-        Text(emoji, style: const TextStyle(fontSize: 20)),
-        const SizedBox(width: 12),
-        Text(label,
-            style: TextStyle(
-                color: cs.onSurface.withOpacity(0.75),
-                fontSize: 15,
-                fontWeight: FontWeight.w700)),
-      ],
-    );
-  }
-
-  Widget _notifRow(IconData icon, Color color, String title, String subtitle,
-      ColorScheme cs) {
-    return Row(
-      children: [
-        Container(
-          width: 42,
-          height: 42,
-          decoration: BoxDecoration(
-            color: color.withOpacity(0.12),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Icon(icon, color: color, size: 20),
         ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title,
-                  style: TextStyle(
-                      color: cs.onSurface,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800)),
-              const SizedBox(height: 2),
-              Text(subtitle,
-                  style: TextStyle(
-                      color: cs.onSurface.withOpacity(0.45),
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600)),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-// ── Staggered Entrance Animation helper widget ───────────────────────────────
-
-class StaggeredEntrance extends StatelessWidget {
-  final int pageIndex;
-  final int itemIndex;
-  final AnimationController controller;
-  final Widget child;
-
-  const StaggeredEntrance({
-    super.key,
-    required this.pageIndex,
-    required this.itemIndex,
-    required this.controller,
-    required this.child,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final start = (itemIndex * 0.1).clamp(0.0, 1.0);
-    final end = (start + 0.65).clamp(0.0, 1.0);
-
-    final fade = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(
-        parent: controller,
-        curve: Interval(start, end, curve: Curves.easeOut),
-      ),
-    );
-
-    final slide =
-        Tween<Offset>(begin: const Offset(0.0, 0.12), end: Offset.zero).animate(
-      CurvedAnimation(
-        parent: controller,
-        curve: Interval(start, end, curve: Curves.easeOutCubic),
-      ),
-    );
-
-    return FadeTransition(
-      opacity: fade,
-      child: SlideTransition(
-        position: slide,
-        child: child,
       ),
     );
   }

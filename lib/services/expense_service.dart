@@ -4,7 +4,6 @@ import 'expense_local_store.dart';
 
 /// Expense CRUD via Supabase
 class ExpenseService {
-
   String? get _userId => SupabaseService.client.auth.currentUser?.id;
 
   // ── Read ─────────────────────────────────────────────────────────────────
@@ -44,7 +43,7 @@ class ExpenseService {
     _account(userId);
     final result = await SupabaseService.client
         .rpc(
-          'apply_expense_operation',
+          'apply_expense_operation_v2',
           params: {
             'operation_id': operation.id,
             'entity_id': operation.expenseId,
@@ -57,5 +56,4 @@ class ExpenseService {
     _account(userId);
     return (result['revision'] as num).toInt();
   }
-
 }

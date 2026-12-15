@@ -1,9 +1,12 @@
+import '../models/expense.dart';
+import 'money_plan.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest.dart' as tz;
+import '../utils/constants.dart';
 
 /// Top-level handler required by Firebase for background messages.
 @pragma('vm:entry-point')
@@ -24,6 +27,73 @@ class PushNotificationService {
   static const _txChannelId = 'transaction_alerts';
   static const _reminderChannelId = 'daily_reminder';
 
+  static Future<bool> requestReminders() async =>
+      await _local
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >()
+          ?.requestNotificationsPermission() ??
+      false;
+  static Future<void> _queue = Future.value();
+  static int _generation = 0;
+  static String? _scheduled;
+  static bool billScheduleFailed = false;
+  static Future<void> clearBills() => refreshBills(MoneyPlan(), []);
+  static Future<void> refreshBills(MoneyPlan plan, List<Expense> rows) {
+    final generation = ++_generation;
+    return _queue = _queue
+        .then((_) async {
+          if (generation != _generation) return;
+          billScheduleFailed = false;
+          final now = DateTime.now();
+          final dates = <DateTime>{};
+          final first = plan.period(now, [], 0).start;
+          for (var i = 0; i < 12; i++) {
+            final period = plan.period(
+              monthDay(first.year, first.month + i, plan.payday),
+              i == 0 ? rows : const <Expense>[],
+              0,
+            );
+            for (final row in period.bills) {
+              if (row.paid || row.skipped || !row.bill.remind) continue;
+              final at = DateTime(row.due.year, row.due.month, row.due.day, 9);
+              if (at.isAfter(now)) dates.add(at);
+            }
+          }
+          final sorted = dates.toList()..sort();
+          final signature = sorted
+              .take(60)
+              .map((d) => d.millisecondsSinceEpoch)
+              .join(',');
+          if (_scheduled == signature) return;
+          _scheduled = null;
+          for (final n in await _local.pendingNotificationRequests()) {
+            if (n.id >= 70000 && n.id < 70100) await _local.cancel(n.id);
+          }
+          for (final (i, at) in sorted.take(60).indexed) {
+            await _local.zonedSchedule(
+              70000 + i,
+              'Bill reminder',
+              'Open Kharchu to review today’s bills.',
+              tz.TZDateTime.from(at, tz.UTC),
+              const NotificationDetails(
+                android: AndroidNotificationDetails(
+                  _subChannelId,
+                  'Subscription Reminders',
+                ),
+              ),
+              androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+              uiLocalNotificationDateInterpretation:
+                  UILocalNotificationDateInterpretation.absoluteTime,
+            );
+          }
+          _scheduled = signature;
+        })
+        .catchError((Object _) {
+          billScheduleFailed = true;
+        });
+  }
+
   static Future<void> initialize() async {
     tz.initializeTimeZones();
 
@@ -41,30 +111,53 @@ class PushNotificationService {
 
     // ── Create Android notification channels ────────────────────────────
     if (Platform.isAndroid) {
-      await _createChannel(_budgetChannelId, 'Budget Alerts',
-          'Alerts when budgets are near or exceeded', Importance.high);
-      await _createChannel(_goalChannelId, 'Goal Milestones',
-          'Celebrate when you hit savings milestones', Importance.high);
-      await _createChannel(_summaryChannelId, 'Weekly Summary',
-          'Your weekly spending summary', Importance.defaultImportance);
-      await _createChannel(_salaryChannelId, 'Salary Detection',
-          'When your salary is credited', Importance.high);
-      await _createChannel(_subChannelId, 'Subscription Reminders',
-          'Upcoming subscription renewals', Importance.defaultImportance);
-      await _createChannel(_txChannelId, 'Transaction Alerts',
-          'Unusual or large transactions', Importance.high);
-      await _createChannel(_reminderChannelId, 'Daily Reminder',
-          'Daily expense logging reminder', Importance.low);
+      await _createChannel(
+        _budgetChannelId,
+        'Budget Alerts',
+        'Alerts when budgets are near or exceeded',
+        Importance.high,
+      );
+      await _createChannel(
+        _goalChannelId,
+        'Goal Milestones',
+        'Celebrate when you hit savings milestones',
+        Importance.high,
+      );
+      await _createChannel(
+        _summaryChannelId,
+        'Weekly Summary',
+        'Your weekly spending summary',
+        Importance.defaultImportance,
+      );
+      await _createChannel(
+        _salaryChannelId,
+        'Salary Detection',
+        'When your salary is credited',
+        Importance.high,
+      );
+      await _createChannel(
+        _subChannelId,
+        'Subscription Reminders',
+        'Upcoming subscription renewals',
+        Importance.defaultImportance,
+      );
+      await _createChannel(
+        _txChannelId,
+        'Transaction Alerts',
+        'Unusual or large transactions',
+        Importance.high,
+      );
+      await _createChannel(
+        _reminderChannelId,
+        'Daily Reminder',
+        'Daily expense logging reminder',
+        Importance.low,
+      );
     }
 
     // ── Firebase Messaging setup ─────────────────────────────────────────
     FirebaseMessaging.onBackgroundMessage(_firebaseBackgroundHandler);
     _fcm = FirebaseMessaging.instance;
-    await _fcm!.requestPermission(
-      alert: true,
-      badge: true,
-      sound: true,
-    );
 
     FirebaseMessaging.onMessage.listen((message) {
       _showFcmNotification(message);
@@ -83,7 +176,11 @@ class PushNotificationService {
   // ── Notification helpers ─────────────────────────────────────────────────
 
   static Future<void> _createChannel(
-      String id, String name, String description, Importance importance) async {
+    String id,
+    String name,
+    String description,
+    Importance importance,
+  ) async {
     final channel = AndroidNotificationChannel(
       id,
       name,
@@ -92,7 +189,8 @@ class PushNotificationService {
     );
     await _local
         .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>()
+          AndroidFlutterLocalNotificationsPlugin
+        >()
         ?.createNotificationChannel(channel);
   }
 
@@ -134,8 +232,9 @@ class PushNotificationService {
     final exceeded = percent >= 1.0;
     await _show(
       id: category.hashCode & 0x7FFFFFFF,
-      title:
-          exceeded ? '$category Budget Exceeded!' : '$category Budget Warning',
+      title: exceeded
+          ? '$category Budget Exceeded!'
+          : '$category Budget Warning',
       body: exceeded
           ? 'You\'ve spent $currency${spent.toStringAsFixed(0)} of your $currency${budget.toStringAsFixed(0)} budget.'
           : '${(percent * 100).toInt()}% of $category budget used — $currency${(budget - spent).toStringAsFixed(0)} remaining.',
@@ -144,7 +243,9 @@ class PushNotificationService {
   }
 
   static Future<void> sendDailySpendAlert(
-      double amount, String currency) async {
+    double amount,
+    String currency,
+  ) async {
     await _show(
       id: 1001,
       title: 'Daily Spending Update',
@@ -224,8 +325,13 @@ class PushNotificationService {
   }) async {
     final now = tz.TZDateTime.now(tz.local);
     // Find next Sunday at 9 AM
-    var scheduledDate =
-        tz.TZDateTime(tz.local, now.year, now.month, now.day, 9);
+    var scheduledDate = tz.TZDateTime(
+      tz.local,
+      now.year,
+      now.month,
+      now.day,
+      9,
+    );
     while (scheduledDate.weekday != DateTime.sunday) {
       scheduledDate = scheduledDate.add(const Duration(days: 1));
     }
@@ -261,7 +367,13 @@ class PushNotificationService {
   static Future<void> scheduleDailyReminder(TimeOfDay time) async {
     final now = tz.TZDateTime.now(tz.local);
     var scheduledDate = tz.TZDateTime(
-        tz.local, now.year, now.month, now.day, time.hour, time.minute);
+      tz.local,
+      now.year,
+      now.month,
+      now.day,
+      time.hour,
+      time.minute,
+    );
     if (scheduledDate.isBefore(now)) {
       scheduledDate = scheduledDate.add(const Duration(days: 1));
     }
@@ -297,7 +409,7 @@ class PushNotificationService {
     if (notification == null) return;
     _show(
       id: notification.hashCode,
-      title: notification.title ?? 'ExpenseAI',
+      title: notification.title ?? AppStrings.appName,
       body: notification.body ?? '',
       channelId: _txChannelId,
     );

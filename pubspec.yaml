@@ -57,13 +57,14 @@ flutter_launcher_icons:
   android: true
   ios: false
   image_path: "assets/icon/app_icon.png"
-  adaptive_icon_background: "#090D14"
-  adaptive_icon_foreground: "assets/icon/expenseai_logo_midnight_cobalt_transparent.png"
+  adaptive_icon_background: "#000000"
+  adaptive_icon_foreground: "assets/icon/kharchu_adaptive.png"
 
 flutter:
   uses-material-design: true
   assets:
-    - assets/icon/
+    - assets/icon/kharchu_mark.png
+    - assets/auth/
 
   fonts:
     - family: Outfit

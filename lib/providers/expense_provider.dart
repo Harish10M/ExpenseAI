@@ -1,3 +1,5 @@
+import '../services/money_plan.dart';
+import '../services/push_notification_service.dart';
 // ── filename: lib/providers/expense_provider.dart ──
 import 'dart:async';
 import 'dart:convert';
@@ -8,12 +10,14 @@ import 'package:uuid/uuid.dart';
 import '../models/expense.dart';
 import '../models/category.dart';
 import '../services/expense_service.dart';
+import '../services/monthly_stats.dart';
 import '../services/expense_local_store.dart';
 import '../data/expense_repository.dart';
 import '../services/diagnostics_service.dart';
 import '../services/notification_bridge_service.dart';
 import '../services/notification_parser_service.dart';
 import '../services/supabase_service.dart';
+import '../services/transaction_sms_service.dart';
 
 /// A single month's spending total used for the trend chart.
 class MonthlySpend {
@@ -27,6 +31,28 @@ class MonthlySpend {
 
 /// Shared state for expenses — all screens listen to this
 class ExpenseProvider extends ChangeNotifier with WidgetsBindingObserver {
+  MoneyPlan? _plan;
+  MoneyPlan? get plan => _plan;
+  bool _savingPlan = false;
+  Future<void> changePlan(void Function(MoneyPlan) change) async {
+    final id = _activeUserId;
+    final epoch = _epoch;
+    if (_savingPlan || id == null || _plan == null || !_current(epoch, id))
+      throw StateError('Plan unavailable');
+    final next = MoneyPlan.fromJson(_plan!.toJson());
+    change(next);
+    _savingPlan = true;
+    try {
+      await next.save(id);
+      if (!_current(epoch, id)) return;
+      _plan = next;
+      notifyListeners();
+      await PushNotificationService.refreshBills(next, _expenses);
+    } finally {
+      _savingPlan = false;
+    }
+  }
+
   Timer? _retryTimer;
   int _attentionCount = 0;
   int get attentionCount => _attentionCount;
@@ -169,6 +195,8 @@ class ExpenseProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   void reset() {
     _epoch++;
+    if (_plan != null) unawaited(PushNotificationService.clearBills());
+    _plan = null;
     _nativeReady = false;
     _captureError = null;
     _storageReady = false;
@@ -208,22 +236,6 @@ class ExpenseProvider extends ChangeNotifier with WidgetsBindingObserver {
       _notificationBridge.startListening();
   }
 
-  /// Returns true if a transaction with same amount+merchant was added
-  /// within the last [withinMinutes] minutes (duplicate detection).
-  bool _isDuplicate({
-    required double amount,
-    required String merchant,
-    int withinMinutes = 5,
-  }) {
-    final cutoff = DateTime.now().subtract(Duration(minutes: withinMinutes));
-    return _expenses.any(
-      (e) =>
-          e.amount == amount &&
-          e.merchant?.toLowerCase() == merchant.toLowerCase() &&
-          e.createdAt.isAfter(cutoff),
-    );
-  }
-
   Future<void> _onAutoTransaction(
     ParsedTransaction? parsed,
     String eventId,
@@ -231,30 +243,91 @@ class ExpenseProvider extends ChangeNotifier with WidgetsBindingObserver {
   ) async {
     final repository = _readyRepository();
     final epoch = _epoch;
-    final ignored =
-        parsed == null ||
+    if (parsed == null ||
         parsed.isIncome ||
-        _isDuplicate(amount: parsed.amount, merchant: parsed.merchant);
-    final expense = ignored
-        ? null
-        : Expense(
-            id: _uuid.v4(),
-            title: parsed.merchant,
-            amount: parsed.amount,
-            category: parsed.suggestedCategory,
-            date: occurredAt,
-            merchant: parsed.merchant,
-            notes: 'Auto-detected from notification',
-            source: ExpenseSource.notification,
-            reviewStatus: parsed.suggestedCategory == ExpenseCategory.other
-                ? ExpenseReviewStatus.needsReview
-                : ExpenseReviewStatus.confirmed,
-          );
-    final saved = await repository.capture(expense, eventId);
-    if (!_current(epoch, repository.userId)) return;
-    _publish(saved);
-    if (!ignored) _lastAutoTransaction = parsed;
+        !parsed.amount.isFinite ||
+        parsed.amount >= 1000000000) {
+      await repository.capture(null, eventId);
+      return;
+    }
+
+    final expense = _capturedExpense(parsed, occurredAt);
+    final result = await repository.capturePayments([
+      (
+        expense: expense,
+        eventId: eventId,
+        referenceKey: TransactionMessage.referenceFor(parsed.rawText),
+        allowPossibleDuplicate: false,
+      ),
+    ]);
+    if (!_current(epoch, repository.userId) || result.addedIds.isEmpty) return;
+    _lastAutoTransaction = parsed;
+    _publish(result.state);
     unawaited(syncPendingChanges());
+  }
+
+  Expense _capturedExpense(
+    ParsedTransaction payment,
+    DateTime date, {
+    String? id,
+    bool fromSms = false,
+  }) {
+    final category =
+        _plan?.categoryFor(payment.merchant, payment.suggestedCategory) ??
+        payment.suggestedCategory;
+    return Expense(
+      id: id ?? const Uuid().v4(),
+      title: payment.merchant,
+      amount: payment.amount,
+      category: category,
+      date: date.toLocal(),
+      merchant: payment.merchant,
+      notes: fromSms
+          ? 'Imported from transaction SMS'
+          : 'Auto-detected from notification',
+      source: fromSms ? ExpenseSource.sms : ExpenseSource.notification,
+      reviewStatus: category == ExpenseCategory.other
+          ? ExpenseReviewStatus.needsReview
+          : ExpenseReviewStatus.confirmed,
+    );
+  }
+
+  int get transactionImportSession => _epoch;
+
+  bool isPossibleSmsDuplicate(TransactionMessage message) {
+    final candidate = _capturedExpense(message.payment, message.date, id: '');
+    return _expenses.any(
+      (expense) => TransactionMessage.matchesNearby(expense, candidate),
+    );
+  }
+
+  Future<int> importTransactionSms(
+    List<({TransactionMessage message, bool includePossibleDuplicate})>
+    entries, {
+    required int session,
+  }) async {
+    if (session != _epoch) throw StateError('The account changed.');
+    final repository = _readyRepository();
+    final epoch = _epoch;
+    final result = await repository.capturePayments([
+      for (final entry in entries)
+        (
+          expense: _capturedExpense(
+            entry.message.payment,
+            entry.message.date,
+            fromSms: true,
+          ),
+          eventId: entry.message.eventId,
+          referenceKey: entry.message.referenceKey,
+          allowPossibleDuplicate: entry.includePossibleDuplicate,
+        ),
+    ]);
+    if (!_current(epoch, repository.userId)) return 0;
+    if (result.addedIds.isNotEmpty) {
+      _publish(result.state);
+      unawaited(syncPendingChanges());
+    }
+    return result.addedIds.length;
   }
 
   Future<void> requestNotificationPermission() async =>
@@ -282,13 +355,9 @@ class ExpenseProvider extends ChangeNotifier with WidgetsBindingObserver {
       (e) => e.date.month == now.month && e.date.year == now.year,
     );
 
-    _monthlyTotal = monthly
-        .where((e) => e.category != ExpenseCategory.income)
-        .fold(0.0, (sum, e) => sum + e.amount);
-
-    _monthlyIncome = monthly
-        .where((e) => e.category == ExpenseCategory.income)
-        .fold(0.0, (sum, e) => sum + e.amount);
+    final totals = MonthlyStats.fromExpenses(_expenses, now);
+    _monthlyTotal = totals.spent;
+    _monthlyIncome = totals.income;
 
     final breakdown = <ExpenseCategory, double>{};
     final customBreakdown = <String, double>{};
@@ -314,6 +383,10 @@ class ExpenseProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   void _publish(ExpenseLocalState state) {
     _expenses = state.expenses;
+    if (_plan case final plan?) {
+      if (plan.bills.any((b) => b.remind))
+        unawaited(PushNotificationService.refreshBills(plan, _expenses));
+    }
     _pendingOperations = state.pendingOperations;
     _recomputeDerivedData();
     notifyListeners();
@@ -346,6 +419,15 @@ class ExpenseProvider extends ChangeNotifier with WidgetsBindingObserver {
       await opening;
       if (!_current(epoch, userId)) return;
       final repository = _repository!;
+      if (_plan == null) {
+        try {
+          final loaded = await MoneyPlan.read(userId);
+          if (!_current(epoch, userId)) return;
+          _plan ??= loaded;
+        } catch (_) {
+          /* Keep the ledger usable if settings are unavailable. */
+        }
+      }
       final local = await repository.read();
       if (!_current(epoch, userId)) return;
       try {

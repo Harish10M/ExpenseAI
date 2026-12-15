@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">ExpenseAI</string>
+    <string name="app_name">Kharchu</string>
+    <string name="notification_listener_name">Kharchu Notification Listener</string>
+    <string name="widget_small_name">Kharchu Small</string>
+    <string name="widget_medium_name">Kharchu Medium</string>
+    <string name="widget_large_name">Kharchu Large</string>
 </resources>

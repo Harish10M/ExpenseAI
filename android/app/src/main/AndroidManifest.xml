@@ -4,6 +4,7 @@
 
     <!-- ── Existing permissions ──────────────────────────────────────── -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
@@ -25,7 +26,8 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:label="${appLabel}"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round">
 
         <!-- ── Main Flutter Activity ─────────────────────────────────── -->
         <meta-data android:name="firebase_crashlytics_collection_enabled" android:value="false" />
@@ -50,7 +52,7 @@
         <!-- ── Notification Listener Service ────────────────────────── -->
         <service
             android:name=".AppNotificationListenerService"
-            android:label="Expense Tracker Notification Listener"
+            android:label="@string/notification_listener_name"
             android:exported="true"
             android:stopWithTask="false"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
@@ -60,6 +62,13 @@
         </service>
 
         <!-- ── FileProvider for CSV/PDF export ──────────────────────── -->
+        <receiver android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" android:exported="false" />
+        <receiver android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -74,7 +83,7 @@
         <receiver
             android:name=".ExpenseWidget"
             android:exported="true"
-            android:label="ExpenseAI Small">
+            android:label="@string/widget_small_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
@@ -88,7 +97,7 @@
         <receiver
             android:name=".ExpenseWidgetMedium"
             android:exported="true"
-            android:label="ExpenseAI Medium">
+            android:label="@string/widget_medium_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -101,7 +110,7 @@
         <receiver
             android:name=".ExpenseWidgetLarge"
             android:exported="true"
-            android:label="ExpenseAI Large">
+            android:label="@string/widget_large_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

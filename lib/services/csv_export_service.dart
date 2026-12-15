@@ -6,16 +6,19 @@ import '../models/expense.dart';
 class CsvExportService {
   static Future<String> export(List<Expense> expenses) async {
     final buf = StringBuffer()
-      ..writeln('Date,Title,Category,Amount,Notes');
+      ..writeln(
+        'Date,Title,Category,Personal amount,Notes,Original amount,Outstanding,Source',
+      );
 
     for (final e in expenses) {
-      final date =
-          '${e.date.year}-${_p(e.date.month)}-${_p(e.date.day)}';
+      final date = '${e.date.year}-${_p(e.date.month)}-${_p(e.date.day)}';
       final title = _esc(e.title);
       final category = e.category.label;
       final amount = e.amount.toStringAsFixed(2);
       final notes = _esc(e.notes ?? '');
-      buf.writeln('$date,$title,$category,$amount,$notes');
+      buf.writeln(
+        '$date,$title,$category,$amount,$notes,${e.grossAmount.toStringAsFixed(2)},${((e.allocation?.outstanding ?? 0) / 100).toStringAsFixed(2)},${e.source.name}',
+      );
     }
 
     final ts = DateTime.now().millisecondsSinceEpoch;
@@ -24,8 +27,7 @@ class CsvExportService {
     // Prefer public Downloads; fall back to app documents dir
     String savedPath;
     try {
-      final dlPath =
-          '/storage/emulated/0/Download/expenses_$ts.csv';
+      final dlPath = '/storage/emulated/0/Download/expenses_$ts.csv';
       await File(dlPath).writeAsString(content);
       savedPath = dlPath;
     } catch (_) {

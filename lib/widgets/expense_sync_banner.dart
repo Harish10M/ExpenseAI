@@ -1,3 +1,4 @@
+import '../utils/motion.dart';
 import 'package:flutter/material.dart';
 
 import '../providers/expense_provider.dart';
@@ -5,7 +6,13 @@ import '../utils/constants.dart';
 import 'sync_health_sheet.dart';
 
 class ExpenseSyncBanner extends StatelessWidget {
-  const ExpenseSyncBanner({super.key, required this.provider});
+  const ExpenseSyncBanner({
+    super.key,
+    required this.provider,
+    this.showCapture = true,
+  });
+
+  final bool showCapture;
 
   final ExpenseProvider provider;
 
@@ -20,7 +27,7 @@ class ExpenseSyncBanner extends StatelessWidget {
       button: action != null,
       label: '$title. $detail',
       child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 220),
+        duration: AppMotion.duration(context),
         child: Material(
           key: ValueKey('$title$detail'),
           color: Colors.transparent,
@@ -30,6 +37,7 @@ class ExpenseSyncBanner extends StatelessWidget {
                 : () {
                     if (provider.pendingSyncCount > 0) {
                       showModalBottomSheet<void>(
+                        sheetAnimationStyle: AppMotion.sheet(context),
                         context: context,
                         isScrollControlled: true,
                         builder: (_) => ConstrainedBox(
@@ -113,7 +121,7 @@ class ExpenseSyncBanner extends StatelessWidget {
     VoidCallback? action,
   })?
   get _state {
-    if (provider.captureError != null) {
+    if (showCapture && provider.captureError != null) {
       return (
         icon: Icons.notifications_off_outlined,
         title: 'Capture needs attention',

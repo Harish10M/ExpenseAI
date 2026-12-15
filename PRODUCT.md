@@ -8,11 +8,11 @@ android
 
 ## Users
 
-ExpenseAI primarily serves students, recent graduates, and employees who are early in their financial lives. They need an approachable way to understand where their money goes, coordinate shared expenses, and save toward planned purchases.
+Kharchu primarily serves students, recent graduates, and employees who are early in their financial lives. They need an approachable way to understand where their money goes, coordinate shared expenses, and save toward planned purchases.
 
 ## Product Purpose
 
-ExpenseAI helps users track spending automatically, manage shared expenses, and create savings goals for future purchases. Success means users can understand their current financial position with minimal manual effort and make practical progress toward goals.
+Kharchu helps users track spending automatically, manage shared expenses, and create savings goals for future purchases. Success means users can understand their current financial position with minimal manual effort and make practical progress toward goals.
 
 ## Positioning
 
@@ -34,7 +34,7 @@ Users may check the app throughout the month to review automatically captured tr
 
 ## Brand Commitments
 
-The confirmed product name is ExpenseAI. The approved primary mark is the circular circuit-and-rising-arrow logo at `assets/icon/expenseai_logo_midnight_cobalt_transparent.png`. Existing legacy styling is not a binding brand commitment and is being replaced by the approved Midnight Cobalt visual direction.
+The confirmed product name is Kharchu. The Kharchu mark is a folded violet K on a black launcher and splash background. Use assets/icon/kharchu_mark.png for the in-app mark.
 
 ## Evidence on Hand
 

@@ -106,7 +106,7 @@ void main() {
         find.byKey(const ValueKey('entry-amount')),
         '12.50',
       );
-      await tester.tap(find.text('SAVE EXPENSE'));
+      await tester.tap(find.text('Save expense'));
       await tester.pumpAndSettle();
       expect(data.saved?.amount, 12.5);
       expect(data.saved?.category, ExpenseCategory.uncategorized);
@@ -114,10 +114,34 @@ void main() {
       expect(data.saved?.source, ExpenseSource.manual);
     },
   );
+  testWidgets('Keyboard moves from amount to optional merchant and saves', (
+    tester,
+  ) async {
+    final data = RecordingExpenses();
+    await openEntry(tester, data);
+    final amount = find.byKey(const ValueKey('entry-amount'));
+    final merchant = find.byKey(const ValueKey('entry-merchant'));
+    expect(tester.widget<TextField>(amount).focusNode!.hasFocus, isTrue);
+
+    await tester.enterText(amount, '249.50');
+    await tester.testTextInput.receiveAction(TextInputAction.next);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(merchant).focusNode!.hasFocus, isTrue);
+    await tester.enterText(merchant, 'Coffee shop');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    expect(data.saved?.amount, 249.5);
+    expect(data.saved?.merchant, 'Coffee shop');
+    expect(find.byType(BottomSheet), findsNothing);
+  });
+
   testWidgets('manual category wins and details survive collapsing', (
     tester,
   ) async {
     await openEntry(tester, RecordingExpenses());
+    await tester.tap(find.text('More details'));
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('entry-merchant')),
       'Uber',
@@ -135,8 +159,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Food & Dining'), findsOneWidget);
     expect(find.text('Suggested: Entertainment'), findsNothing);
-    await tester.tap(find.text('More details'));
-    await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const ValueKey('entry-notes')));
     await tester.enterText(
       find.byKey(const ValueKey('entry-notes')),
@@ -161,11 +183,11 @@ void main() {
   ) async {
     final data = RecordingExpenses()..fail = true;
     await openEntry(tester, data);
-    await tester.tap(find.text('SAVE EXPENSE'));
+    await tester.tap(find.text('Save expense'));
     await tester.pumpAndSettle();
     expect(find.text('Enter an amount greater than zero.'), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('entry-amount')), '42');
-    await tester.tap(find.text('SAVE EXPENSE'));
+    await tester.tap(find.text('Save expense'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Could not save.'), findsOneWidget);
     expect(
@@ -242,5 +264,56 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('compact default offers merchant and protects a nonempty draft', (
+    tester,
+  ) async {
+    await openEntry(tester, RecordingExpenses());
+    expect(find.byKey(const ValueKey('entry-merchant')), findsOneWidget);
+    expect(tester.getSize(find.byType(BottomSheet)).height, lessThan(440));
+    await tester.enterText(find.byKey(const ValueKey('entry-amount')), '75');
+    await tester.tap(find.byTooltip('Close entry'));
+    await tester.pumpAndSettle();
+    expect(find.text('Discard this entry?'), findsOneWidget);
+    await tester.tap(find.text('Keep editing'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('entry-amount')))
+          .controller!
+          .text,
+      '75',
+    );
+    await tester.tap(find.byTooltip('Close entry'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Discard'));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+  });
+  testWidgets('income is explicit and category search excludes income', (
+    tester,
+  ) async {
+    final data = RecordingExpenses();
+    await openEntry(tester, data);
+    await tester.tap(find.byKey(const ValueKey('category-chip')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('category-income')), findsNothing);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Search categories'),
+      'food',
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('category-food')), findsOneWidget);
+    expect(find.byKey(const ValueKey('category-transport')), findsNothing);
+    await tester.tap(find.byTooltip('Close category picker'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('More details'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Income'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('entry-amount')), '1500');
+    await tester.tap(find.text('Save income'));
+    await tester.pumpAndSettle();
+    expect(data.saved?.category, ExpenseCategory.income);
+    expect(find.text('Income saved'), findsOneWidget);
+  });
 }
-

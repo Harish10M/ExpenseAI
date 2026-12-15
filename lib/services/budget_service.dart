@@ -18,7 +18,7 @@ class BudgetService {
           .eq('year', year);
       return res.map((b) => Budget.fromJson(b)).toList();
     } catch (_) {
-      return [];
+      rethrow;
     }
   }
 

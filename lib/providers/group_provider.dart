@@ -1,3 +1,4 @@
+import '../models/allocation.dart';
 // ── filename: lib/providers/group_provider.dart ──
 import 'package:flutter/material.dart';
 import '../models/group.dart';
@@ -120,8 +121,9 @@ class GroupProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      _expensesByGroup[groupId] =
-          await GroupService.fetchGroupExpenses(groupId);
+      _expensesByGroup[groupId] = await GroupService.fetchGroupExpenses(
+        groupId,
+      );
     } catch (e) {
       _error = e.toString();
     } finally {
@@ -142,9 +144,12 @@ class GroupProvider extends ChangeNotifier {
     if (customShares != null && customShares.isNotEmpty) {
       sharesMap.addAll(customShares);
     } else {
-      final share = totalAmount / members.length;
-      for (final m in members) {
-        sharesMap[m.id] = share;
+      final parts = Allocation.equal(
+        (totalAmount * 100).round(),
+        members.map((m) => m.id).toList(),
+      );
+      for (final entry in parts.entries) {
+        sharesMap[entry.key] = entry.value / 100;
       }
     }
 
@@ -236,7 +241,7 @@ class GroupProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> settleNetDebt({
+  Future<bool> settleNetDebt({
     required String groupId,
     required String fromMemberId,
     required String toMemberId,
@@ -255,11 +260,12 @@ class GroupProvider extends ChangeNotifier {
         members: members,
         launchUpi: launchUpi,
       );
-      // Refresh expenses for this group
-      await loadExpenses(groupId);
+      if (!launchUpi) await loadExpenses(groupId);
+      return true;
     } catch (e) {
       _error = e.toString();
       notifyListeners();
+      return false;
     }
   }
 
@@ -320,11 +326,7 @@ class GroupProvider extends ChangeNotifier {
   Map<String, double> balancesForGroup(String groupId) {
     final group = _groups.firstWhere(
       (g) => g.id == groupId,
-      orElse: () => Group(
-        name: '',
-        createdByUserId: '',
-        members: [],
-      ),
+      orElse: () => Group(name: '', createdByUserId: '', members: []),
     );
     return GroupService.calculateBalances(
       members: group.members,
@@ -335,17 +337,9 @@ class GroupProvider extends ChangeNotifier {
   List<DebtSummary> debtSummaryForGroup(String groupId) {
     final group = _groups.firstWhere(
       (g) => g.id == groupId,
-      orElse: () => Group(
-        name: '',
-        createdByUserId: '',
-        members: [],
-      ),
+      orElse: () => Group(name: '', createdByUserId: '', members: []),
     );
-    final balances = balancesForGroup(groupId);
-    return GroupService.simplifyDebts(
-      members: group.members,
-      balances: balances,
-    );
+    return GroupService.directDebts(expensesForGroup(groupId), group.members);
   }
 
   void clearError() {

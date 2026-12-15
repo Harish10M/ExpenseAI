@@ -122,6 +122,96 @@ void main() {
     },
   );
 
+  test('Live capture and inbox import share payment receipts', () async {
+    final first = expense('live', 250);
+    final repeated = expense(
+      'import',
+      250,
+    ).copyWith(title: 'Alternate merchant');
+    final distinct = expense('distinct', 250);
+    final result = await Future.wait([
+      repository.capturePayments([
+        (
+          expense: first,
+          eventId: 'live',
+          referenceKey: 'ref1',
+          allowPossibleDuplicate: false,
+        ),
+      ]),
+      repository.capturePayments([
+        (
+          expense: repeated,
+          eventId: 'sms:first',
+          referenceKey: 'ref1',
+          allowPossibleDuplicate: false,
+        ),
+        (
+          expense: distinct,
+          eventId: 'sms:second',
+          referenceKey: 'ref2',
+          allowPossibleDuplicate: false,
+        ),
+      ]),
+    ]);
+    expect(result[1].addedIds, {'distinct'});
+    expect(
+      result[1].state.expenses.map((expense) => expense.id),
+      unorderedEquals(['live', 'distinct']),
+    );
+
+    await repository.delete('distinct');
+    final retry = await repository.capturePayments([
+      (
+        expense: expense('retried', 250),
+        eventId: 'sms:second',
+        referenceKey: 'ref2',
+        allowPossibleDuplicate: true,
+      ),
+    ]);
+    expect(retry.addedIds, isEmpty);
+    expect(retry.state.expenses.single.id, 'live');
+  });
+
+  test(
+    'Nearby legacy payments need explicit review while later ones import',
+    () async {
+      final first = expense('existing', 250);
+      await repository.save(first);
+      final nearby = expense(
+        'nearby',
+        250,
+      ).copyWith(date: first.date.add(const Duration(minutes: 1)));
+      final later = expense(
+        'later',
+        250,
+      ).copyWith(date: first.date.add(const Duration(days: 1)));
+      final result = await repository.capturePayments([
+        (
+          expense: nearby,
+          eventId: 'sms:nearby',
+          referenceKey: null,
+          allowPossibleDuplicate: false,
+        ),
+        (
+          expense: later,
+          eventId: 'sms:later',
+          referenceKey: null,
+          allowPossibleDuplicate: false,
+        ),
+      ]);
+      expect(result.addedIds, {'later'});
+      final confirmed = await repository.capturePayments([
+        (
+          expense: nearby,
+          eventId: 'sms:nearby',
+          referenceKey: null,
+          allowPossibleDuplicate: true,
+        ),
+      ]);
+      expect(confirmed.addedIds, {'nearby'});
+    },
+  );
+
   testWidgets('storage failure is actionable at large text on a small screen', (
     tester,
   ) async {

@@ -1,6 +1,7 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../utils/constants.dart';
 
 enum AppLockResult { success, failed, cancelled, notAvailable }
 
@@ -45,7 +46,7 @@ class AppLockService {
       if (!available) return AppLockResult.notAvailable;
 
       final authenticated = await _auth.authenticate(
-        localizedReason: 'Authenticate to open ExpenseAI',
+        localizedReason: 'Authenticate to open ${AppStrings.appName}',
         options: const AuthenticationOptions(
           biometricOnly: false,
           stickyAuth: true,

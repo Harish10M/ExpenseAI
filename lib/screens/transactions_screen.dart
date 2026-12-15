@@ -1,3 +1,5 @@
+import '../utils/motion.dart';
+import '../models/category.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -10,33 +12,104 @@ import '../widgets/expense_card.dart';
 import '../widgets/expense_sync_banner.dart';
 import '../utils/transitions.dart';
 import 'edit_expense_screen.dart';
-import 'insights_screen.dart';
+import 'stats_screen.dart';
 
 enum _Filter { all, review, today, week, month }
 
 enum _Sort { dateDesc, dateAsc, amountDesc, amountAsc }
 
 class TransactionsScreen extends StatefulWidget {
-  const TransactionsScreen({super.key, this.showReviewQueue = false});
+  const TransactionsScreen({
+    super.key,
+    this.onStats,
+    this.initialCategory,
+    this.spendingRange,
+    this.showReviewQueue = false,
+  });
 
+  final DateTimeRange? spendingRange;
   final bool showReviewQueue;
+  final ExpenseCategory? initialCategory;
+  final VoidCallback? onStats;
 
   @override
   State<TransactionsScreen> createState() => _TransactionsScreenState();
 }
 
 class _TransactionsScreenState extends State<TransactionsScreen> {
-  String _search = '';
+  final _query = TextEditingController();
+  ExpenseCategory? _category;
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
   late _Filter _filter;
   _Sort _sort = _Sort.dateDesc;
   ExpenseSource? _source;
+  DateTimeRange? _range;
   String _type = 'All';
   bool _reviewOnly = false;
+  final _saving = <String>{};
+
+  Future<void> _confirm(
+    ExpenseProvider provider,
+    Expense item, {
+    bool undo = false,
+  }) async {
+    if (!_saving.add(item.id)) return;
+    final session = provider.transactionImportSession;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await provider.updateExpense(
+        item.copyWith(
+          reviewStatus: undo
+              ? ExpenseReviewStatus.needsReview
+              : ExpenseReviewStatus.confirmed,
+        ),
+      );
+      if (!mounted || session != provider.transactionImportSession || undo)
+        return;
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: const Text('Transaction confirmed'),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () {
+              if (!mounted || session != provider.transactionImportSession)
+                return;
+              for (final current in provider.expenses) {
+                if (current.id == item.id) {
+                  _confirm(provider, current, undo: true);
+                  return;
+                }
+              }
+            },
+          ),
+        ),
+      );
+    } catch (_) {
+      if (mounted && session == provider.transactionImportSession) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Could not update review status. Try again.'),
+          ),
+        );
+      }
+    } finally {
+      _saving.remove(item.id);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
-    _filter = _Filter.all;
+    _category = widget.initialCategory;
+    _range = widget.spendingRange;
+    if (_range != null) _type = 'Expense';
+    _filter = _range != null || _category == null ? _Filter.all : _Filter.month;
     _reviewOnly = widget.showReviewQueue;
   }
 
@@ -45,19 +118,30 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
     final today = DateTime(now.year, now.month, now.day);
 
     // Parse smart search token once
-    final smartSearch = _parseSmartSearch(_search);
+    final smartSearch = _parseSmartSearch(_query.text);
 
     return expenses.where((e) {
       // ── Smart search ────────────────────────────────────────────────────
+      if (_category != null && e.category != _category) return false;
       if (!smartSearch(e)) return false;
       if (_reviewOnly && e.reviewStatus != ExpenseReviewStatus.needsReview)
         return false;
       if (_source != null && e.source != _source) return false;
+      if (_type == 'Shared' && e.allocation?.groupId == null) return false;
+      if (_type == 'Outstanding' && (e.allocation?.outstanding ?? 0) == 0)
+        return false;
+      if (_type == 'Refunded' &&
+          (e.allocation == null || e.allocation!.groupId != null))
+        return false;
       if (_type == 'Income' && e.category.name != 'income') return false;
       if (_type == 'Expense' && e.category.name == 'income') return false;
 
       // ── Time filter ─────────────────────────────────────────────────────
-      final d = DateTime(e.date.year, e.date.month, e.date.day);
+      final local = e.date.toLocal();
+      final d = DateTime(local.year, local.month, local.day);
+      if (_range case final range?) {
+        return !d.isBefore(range.start) && !d.isAfter(range.end);
+      }
       switch (_filter) {
         case _Filter.review:
           return e.reviewStatus == ExpenseReviewStatus.needsReview;
@@ -67,7 +151,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
           return today.difference(d).inDays >= 0 &&
               today.difference(d).inDays < 7;
         case _Filter.month:
-          return e.date.year == now.year && e.date.month == now.month;
+          return d.year == now.year && d.month == now.month;
         case _Filter.all:
           return true;
       }
@@ -140,7 +224,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
       case _Filter.today:
         return 'Today';
       case _Filter.week:
-        return 'This Week';
+        return 'Last 7 days';
       case _Filter.month:
         return 'This Month';
     }
@@ -149,7 +233,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
   void _openEdit(BuildContext context, Expense expense) {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => EditExpenseScreen(expense: expense)),
+      sharedAxisRoute(EditExpenseScreen(expense: expense)),
     );
   }
 
@@ -162,20 +246,51 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
         child: Consumer<ExpenseProvider>(
           builder: (context, provider, _) {
             final sorted = _applySort(_applyFilter(provider.expenses));
+            final compact =
+                MediaQuery.sizeOf(context).height < 700 ||
+                MediaQuery.textScalerOf(context).scale(14) > 18;
+            final byAmount =
+                _sort == _Sort.amountDesc || _sort == _Sort.amountAsc;
+            final dateLabel = DateFormat('EEE, d MMM yyyy');
             final grouped = <String, List<Expense>>{};
-            for (final expense in sorted) {
+            double spending = 0, income = 0;
+            for (final e in sorted) {
+              if (e.category == ExpenseCategory.income) {
+                income += e.amount;
+              } else {
+                spending += e.amount;
+              }
+              final date = e.date.toLocal();
+              final relative = DateFormatter.format(date);
+              final label = relative == 'Today' || relative == 'Yesterday'
+                  ? relative
+                  : dateLabel.format(date);
               grouped
                   .putIfAbsent(
-                    DateFormat('MMMM, yyyy').format(expense.date),
+                    byAmount
+                        ? (_sort == _Sort.amountDesc
+                              ? 'Highest first'
+                              : 'Lowest first')
+                        : label,
                     () => [],
                   )
-                  .add(expense);
+                  .add(e);
             }
+            final filtered =
+                _query.text.isNotEmpty ||
+                _reviewOnly ||
+                _category != null ||
+                _filter != _Filter.all ||
+                _type != 'All' ||
+                _source != null;
+            final rows = <Object>[
+              for (final group in grouped.entries) ...[group, ...group.value],
+            ];
             return CustomScrollView(
               key: const PageStorageKey('transactions-scroll'),
               slivers: [
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
                   sliver: SliverToBoxAdapter(
                     child: Row(
                       children: [
@@ -183,10 +298,20 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                           child: Text(
                             'Activity',
                             style: TextStyle(
-                              fontSize: 26,
-                              fontWeight: FontWeight.w400,
+                              fontSize: 30,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
+                        ),
+                        IconButton(
+                          tooltip: 'Stats',
+                          onPressed:
+                              widget.onStats ??
+                              () => Navigator.push(
+                                context,
+                                sharedAxisRoute(const StatsScreen()),
+                              ),
+                          icon: const Icon(Icons.bar_chart_rounded),
                         ),
                         if (Navigator.canPop(context))
                           IconButton(
@@ -198,6 +323,65 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                     ),
                   ),
                 ),
+                if (!provider.isLoading && sorted.isNotEmpty && !compact)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${sorted.length} ${sorted.length == 1 ? 'transaction' : 'transactions'} · ${filtered ? 'Filtered results' : 'All time'}',
+                            style: TextStyle(color: cs.onSurfaceVariant),
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              for (final item in [
+                                ('Spent', spending),
+                                ('Income', income),
+                              ])
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        item.$1,
+                                        style: TextStyle(
+                                          color: cs.onSurfaceVariant,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                      FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(
+                                          CurrencyFormatter.formatPrecise(
+                                            item.$2,
+                                          ),
+                                          style: TextStyle(
+                                            fontSize: 24,
+                                            fontWeight: FontWeight.w500,
+                                            color: item.$1 == 'Income'
+                                                ? (Theme.of(
+                                                            context,
+                                                          ).brightness ==
+                                                          Brightness.dark
+                                                      ? const Color(0xff66d2b0)
+                                                      : const Color(0xff14664c))
+                                                : cs.onSurface,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 if (provider.isSyncing ||
                     provider.pendingSyncCount > 0 ||
                     provider.loadError != null)
@@ -208,22 +392,29 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                     ),
                   ),
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
                   sliver: SliverToBoxAdapter(
                     child: Row(
                       children: [
                         Expanded(
                           child: ClipRRect(
-                            borderRadius: BorderRadius.circular(40),
+                            borderRadius: BorderRadius.circular(16),
                             child: TextField(
-                              onChanged: (value) =>
-                                  setState(() => _search = value),
+                              controller: _query,
+                              onChanged: (_) => setState(() {}),
                               style: TextStyle(
                                 color: cs.onSurface,
                                 fontSize: 14,
                               ),
                               decoration: InputDecoration(
-                                hintText: 'Search transactions',
+                                hintText: 'Search or try >500',
+                                suffixIcon: _query.text.isEmpty
+                                    ? null
+                                    : IconButton(
+                                        tooltip: 'Clear search',
+                                        onPressed: () => setState(_query.clear),
+                                        icon: const Icon(Icons.close),
+                                      ),
                                 prefixIcon: Icon(
                                   Icons.search_rounded,
                                   size: 21,
@@ -234,7 +425,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                                 border: InputBorder.none,
                                 enabledBorder: InputBorder.none,
                                 focusedBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(40),
+                                  borderRadius: BorderRadius.circular(16),
                                   borderSide: BorderSide(color: cs.primary),
                                 ),
                                 contentPadding: const EdgeInsets.symmetric(
@@ -285,9 +476,57 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                 SliverToBoxAdapter(
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
                     child: Row(
                       children: [
+                        if (filtered)
+                          TextButton(
+                            onPressed: () => setState(() {
+                              _category = null;
+                              _range = null;
+                              _reviewOnly = false;
+                              _source = null;
+                              _type = 'All';
+                              _filter = _Filter.all;
+                              _query.clear();
+                            }),
+                            child: const Text('Clear all'),
+                          ),
+                        IconButton(
+                          tooltip: 'Choose date range',
+                          icon: const Icon(Icons.date_range_outlined),
+                          onPressed: () async {
+                            final picked = await showDateRangePicker(
+                              context: context,
+                              firstDate: DateTime(1900),
+                              lastDate: DateTime(
+                                DateTime.now().year + 1,
+                                12,
+                                31,
+                              ),
+                              initialDateRange: _range,
+                            );
+                            if (picked != null && mounted)
+                              setState(() {
+                                _range = picked;
+                                _filter = _Filter.all;
+                              });
+                          },
+                        ),
+                        if (_range case final range?)
+                          InputChip(
+                            label: Text(
+                              range.start == range.end
+                                  ? DateFormat('d MMM yyyy').format(range.start)
+                                  : '${DateFormat('d MMM').format(range.start)} – ${DateFormat('d MMM yyyy').format(range.end)}',
+                            ),
+                            onDeleted: () => setState(() => _range = null),
+                          ),
+                        if (_category != null)
+                          InputChip(
+                            label: Text(_category!.label),
+                            onDeleted: () => setState(() => _category = null),
+                          ),
                         _menu<_Filter>(
                           label: _reviewOnly ? 'Needs review' : 'Status',
                           selected: _reviewOnly,
@@ -310,10 +549,13 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                           options: const {
                             _Filter.all: 'All dates',
                             _Filter.today: 'Today',
-                            _Filter.week: 'This week',
+                            _Filter.week: 'Last 7 days',
                             _Filter.month: 'This month',
                           },
-                          onChanged: (v) => setState(() => _filter = v),
+                          onChanged: (v) => setState(() {
+                            _range = null;
+                            _filter = v;
+                          }),
                         ),
                         _menu<String>(
                           label: _source == null ? 'Source' : _source!.name,
@@ -321,7 +563,8 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                           options: const {
                             'all': 'All sources',
                             'manual': 'Manual',
-                            'notification': 'Automatic',
+                            'notification': 'Notification',
+                            'sms': 'SMS',
                             'receipt': 'Receipt',
                           },
                           onChanged: (v) => setState(
@@ -337,6 +580,9 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                             'All': 'All types',
                             'Income': 'Income',
                             'Expense': 'Expense',
+                            'Shared': 'Shared',
+                            'Outstanding': 'Outstanding',
+                            'Refunded': 'Refunded',
                           },
                           onChanged: (v) => setState(() => _type = v),
                         ),
@@ -366,6 +612,9 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                           Text(
                             provider.expenses.isEmpty
                                 ? 'Your activity starts here'
+                                : _reviewOnly &&
+                                      provider.expensesNeedingReview.isEmpty
+                                ? 'Review complete'
                                 : 'No matching transactions',
                             style: TextStyle(
                               color: cs.onSurface,
@@ -377,6 +626,9 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                           Text(
                             provider.expenses.isEmpty
                                 ? 'Add an expense to see your spending, all in one place.'
+                                : _reviewOnly &&
+                                      provider.expensesNeedingReview.isEmpty
+                                ? 'No transactions need review.'
                                 : 'Try another search or adjust your filters.',
                             textAlign: TextAlign.center,
                             style: TextStyle(
@@ -390,77 +642,92 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                     ),
                   )
                 else
-                  SliverList.list(
-                    children: grouped.entries
-                        .map(
-                          (group) => Padding(
-                            padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
-                            child: Column(
+                  TweenAnimationBuilder<double>(
+                    key: ValueKey((
+                      _sort,
+                      _category,
+                      _type,
+                      _source,
+                      _reviewOnly,
+                      _filter,
+                    )),
+                    duration: AppMotion.duration(context),
+                    tween: Tween(
+                      begin: MediaQuery.disableAnimationsOf(context) ? 1 : .62,
+                      end: 1,
+                    ),
+                    curve: AppMotion.curve,
+                    builder: (_, opacity, child) =>
+                        SliverOpacity(opacity: opacity, sliver: child),
+                    child: SliverPadding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      sliver: SliverList.builder(
+                        itemCount: rows.length,
+                        itemBuilder: (context, index) {
+                          final item = rows[index];
+                          if (item is Expense) {
+                            final card = ExpenseCard(
+                              key: ValueKey(item.id),
+                              expense: item,
+                              showTime: !byAmount,
+                              onDelete: () => provider.deleteExpense(item.id),
+                              onTap: () => _openEdit(context, item),
+                            );
+                            if (!_reviewOnly) return card;
+                            return Column(
+                              key: ValueKey('review-${item.id}'),
                               children: [
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    8,
-                                    0,
-                                    8,
-                                    8,
-                                  ),
-                                  child: SizedBox(
-                                    width: double.infinity,
-                                    child: Wrap(
-                                      alignment: WrapAlignment.spaceBetween,
-                                      spacing: 12,
-                                      runSpacing: 6,
-                                      children: [
-                                        Text(
-                                          group.key,
-                                          style: TextStyle(
-                                            color: cs.onSurface,
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w300,
-                                          ),
-                                        ),
-                                        Text(
-                                          'Net ${CurrencyFormatter.format(group.value.fold<double>(0, (sum, e) => sum + (e.category.name == 'income' ? e.amount : -e.amount)))} INR',
-                                          style: TextStyle(
-                                            color: cs.onSurfaceVariant,
-                                            fontSize: 15,
-                                            fontWeight: FontWeight.w400,
-                                          ),
-                                        ),
-                                      ],
+                                card,
+                                Wrap(
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    TextButton(
+                                      onPressed: () => _openEdit(context, item),
+                                      child: const Text('Edit details'),
                                     ),
-                                  ),
+                                    TextButton.icon(
+                                      onPressed: () => _confirm(provider, item),
+                                      icon: const Icon(Icons.check),
+                                      label: const Text('Looks right'),
+                                    ),
+                                  ],
                                 ),
-                                ...group.value.map(
-                                  (expense) => Padding(
-                                    padding: const EdgeInsets.only(bottom: 3),
-                                    child: ExpenseCard(
-                                      expense: expense,
-                                      onDelete: () =>
-                                          provider.deleteExpense(expense.id),
-                                      onTap: () => _openEdit(context, expense),
-                                    ),
+                              ],
+                            );
+                          }
+                          final group = item as MapEntry<String, List<Expense>>;
+                          final net = group.value.fold<double>(
+                            0,
+                            (sum, e) =>
+                                sum +
+                                (e.category == ExpenseCategory.income
+                                    ? e.amount
+                                    : -e.amount),
+                          );
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 16, bottom: 3),
+                            child: Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              spacing: 8,
+                              children: [
+                                Text(
+                                  group.key,
+                                  style: Theme.of(context).textTheme.titleSmall,
+                                ),
+                                Text(
+                                  'Net ${net < 0 ? '−' : ''}${CurrencyFormatter.formatPrecise(net.abs())}',
+                                  style: TextStyle(
+                                    color: cs.onSurfaceVariant,
+                                    fontSize: 13,
                                   ),
                                 ),
                               ],
                             ),
-                          ),
-                        )
-                        .toList(),
-                  ),
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    child: TextButton.icon(
-                      onPressed: () => Navigator.push(
-                        context,
-                        sharedAxisRoute(const InsightsScreen()),
+                          );
+                        },
                       ),
-                      icon: const Icon(Icons.insights_outlined, size: 18),
-                      label: const Text('Spending insights'),
                     ),
                   ),
-                ),
                 SliverToBoxAdapter(child: SizedBox(height: 24)),
               ],
             );
@@ -485,11 +752,13 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
         itemBuilder: (_) => options.entries
             .map((e) => PopupMenuItem<T>(value: e.key, child: Text(e.value)))
             .toList(),
-        child: Container(
+        child: AnimatedContainer(
+          duration: AppMotion.duration(context),
+          curve: AppMotion.curve,
           constraints: const BoxConstraints(minHeight: 48),
-          padding: const EdgeInsets.symmetric(horizontal: 18),
+          padding: const EdgeInsets.symmetric(horizontal: 11),
           decoration: BoxDecoration(
-            color: selected ? cs.primaryContainer : cs.surface,
+            color: selected ? cs.primaryContainer : Colors.transparent,
             borderRadius: BorderRadius.circular(32),
           ),
           child: Row(
@@ -501,7 +770,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                   fontSize: 13,
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 4),
               Icon(
                 Icons.keyboard_arrow_down_rounded,
                 size: 16,

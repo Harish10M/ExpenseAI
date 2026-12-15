@@ -1,3 +1,4 @@
+import '../models/allocation.dart';
 import '../models/group.dart';
 import '../models/split_expense.dart';
 import '../models/split_member.dart';
@@ -87,9 +88,12 @@ class GroupService {
     if (customShares != null && customShares.isNotEmpty) {
       shares.addAll(customShares);
     } else {
-      final double equalShare = totalAmount / members.length;
-      for (final member in members) {
-        shares[member.id] = equalShare;
+      final parts = Allocation.equal(
+        (totalAmount * 100).round(),
+        members.map((m) => m.id).toList(),
+      );
+      for (final entry in parts.entries) {
+        shares[entry.key] = entry.value / 100;
       }
     }
 
@@ -180,7 +184,9 @@ class GroupService {
       }
     }
 
-    final updatedSettlementStatus = Map<String, bool>.from(expense.settlementStatus);
+    final updatedSettlementStatus = Map<String, bool>.from(
+      expense.settlementStatus,
+    );
     updatedSettlementStatus[member.id] = true;
 
     final allSettled = updatedSettlementStatus.values.every((v) => v == true);
@@ -203,18 +209,38 @@ class GroupService {
   }
 
   // ─── Settle Net Debt (preferred approach) ─────────────────────────────────
-  /// Settles the full net debt from [fromMemberId] (debtor) to [toMemberId]
-  /// (creditor) across every expense in the group.
-  ///
-  /// If the creditor has a UPI ID, launches the UPI payment app pre-filled
-  /// with the exact [netAmount].
-  ///
-  /// Then marks all mutual unsettled shares between the two members as settled
-  /// and persists the updates to Supabase in a single batch.
+  /// Pair only debts that can be closed against actual shares.
+  static List<DebtSummary> directDebts(
+    List<SplitExpense> expenses,
+    List<SplitMember> members,
+  ) {
+    final net = <(String, String), int>{};
+    for (final e in expenses) {
+      for (final entry in e.shares.entries) {
+        final a = entry.key, b = e.paidByMemberId;
+        if (a == b || e.settlementStatus[a] != false) continue;
+        final forward = a.compareTo(b) < 0;
+        final key = forward ? (a, b) : (b, a);
+        net[key] =
+            (net[key] ?? 0) + (entry.value * 100).round() * (forward ? 1 : -1);
+      }
+    }
+    return [
+      for (final entry in net.entries)
+        if (entry.value != 0)
+          DebtSummary(
+            fromMemberId: entry.value > 0 ? entry.key.$1 : entry.key.$2,
+            toMemberId: entry.value > 0 ? entry.key.$2 : entry.key.$1,
+            amount: entry.value.abs() / 100,
+            members: members,
+          ),
+    ];
+  }
+
   static Future<void> settleNetDebt({
     required String groupId,
-    required String fromMemberId,  // debtor
-    required String toMemberId,    // creditor / recipient
+    required String fromMemberId, // debtor
+    required String toMemberId, // creditor / recipient
     required double netAmount,
     required List<SplitExpense> allExpenses,
     required List<SplitMember> members,
@@ -235,48 +261,16 @@ class GroupService {
       );
     }
 
-    // Step 2: Mark all mutual unsettled shares between the pair across all
-    // group expenses, then batch-persist to Supabase.
-    final futures = <Future>[];
-    for (final expense in allExpenses) {
-      bool changed = false;
-      final updatedStatus = Map<String, bool>.from(expense.settlementStatus);
-
-      // Debtor owes the creditor for this expense
-      if (expense.paidByMemberId == toMemberId &&
-          updatedStatus.containsKey(fromMemberId) &&
-          updatedStatus[fromMemberId] == false) {
-        updatedStatus[fromMemberId] = true;
-        changed = true;
-      }
-
-      // Creditor owes the debtor for an offsetting expense (mutual debt)
-      if (expense.paidByMemberId == fromMemberId &&
-          updatedStatus.containsKey(toMemberId) &&
-          updatedStatus[toMemberId] == false) {
-        updatedStatus[toMemberId] = true;
-        changed = true;
-      }
-
-      if (changed) {
-        final allSettled = updatedStatus.values.every((v) => v);
-        final anySettled = updatedStatus.values.any((v) => v);
-        final newStatus = allSettled
-            ? SplitStatus.settled
-            : anySettled
-                ? SplitStatus.partiallyPaid
-                : SplitStatus.pending;
-
-        futures.add(
-          SupabaseService.client.from('group_expenses').update({
-            'settlement_status': updatedStatus,
-            'status': newStatus.name,
-          }).eq('id', expense.id),
-        );
-      }
-    }
-
-    await Future.wait(futures);
+    if (launchUpi) return;
+    await SupabaseService.client.rpc(
+      'confirm_group_settlement',
+      params: {
+        'target_group': groupId,
+        'debtor': fromMemberId,
+        'creditor': toMemberId,
+        'expected_paise': (netAmount * 100).round(),
+      },
+    );
   }
 
   // ─── Update Group Details (name, emoji, members / UPI IDs) ─────────────────
@@ -357,14 +351,18 @@ class GroupService {
       final double oweAmount = -dValues[dIdx];
       final double creditAmount = cValues[cIdx];
 
-      final double settledAmount = oweAmount < creditAmount ? oweAmount : creditAmount;
+      final double settledAmount = oweAmount < creditAmount
+          ? oweAmount
+          : creditAmount;
 
-      result.add(DebtSummary(
-        fromMemberId: debtorId,
-        toMemberId: creditorId,
-        amount: settledAmount,
-        members: members,
-      ));
+      result.add(
+        DebtSummary(
+          fromMemberId: debtorId,
+          toMemberId: creditorId,
+          amount: settledAmount,
+          members: members,
+        ),
+      );
 
       dValues[dIdx] += settledAmount;
       cValues[cIdx] -= settledAmount;
@@ -380,7 +378,10 @@ class GroupService {
     return result;
   }
 
-  static Future<void> markSettlementPaid(String expenseId, String memberId) async {
+  static Future<void> markSettlementPaid(
+    String expenseId,
+    String memberId,
+  ) async {
     try {
       final res = await SupabaseService.client
           .from('group_expenses')
@@ -388,7 +389,9 @@ class GroupService {
           .eq('id', expenseId)
           .single();
 
-      final updatedStatus = Map<String, bool>.from(res['settlement_status'] as Map? ?? {});
+      final updatedStatus = Map<String, bool>.from(
+        res['settlement_status'] as Map? ?? {},
+      );
       updatedStatus[memberId] = true;
 
       final allSettled = updatedStatus.values.every((v) => v == true);
@@ -428,6 +431,16 @@ class DebtSummary {
     required this.members,
   });
 
-  String get fromName => members.firstWhere((m) => m.id == fromMemberId).name;
-  String get toName => members.firstWhere((m) => m.id == toMemberId).name;
+  String get fromName => members
+      .firstWhere(
+        (m) => m.id == fromMemberId,
+        orElse: () => SplitMember(name: "Former member"),
+      )
+      .name;
+  String get toName => members
+      .firstWhere(
+        (m) => m.id == toMemberId,
+        orElse: () => SplitMember(name: "Former member"),
+      )
+      .name;
 }

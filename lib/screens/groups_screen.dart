@@ -1,5 +1,9 @@
+import '../providers/expense_provider.dart';
+import 'allocation_screen.dart';
+import '../utils/motion.dart';
+import '../utils/transitions.dart';
 import 'package:flutter/material.dart';
-import '../widgets/fintech_heading.dart';
+
 import 'dart:ui';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -10,7 +14,6 @@ import '../models/split_member.dart';
 import '../providers/group_provider.dart';
 import '../services/group_service.dart';
 import '../services/supabase_service.dart';
-import '../services/split_service.dart';
 import '../utils/constants.dart';
 import '../utils/formatters.dart';
 import 'dart:math' as math;
@@ -26,76 +29,27 @@ class GroupsScreen extends StatefulWidget {
   State<GroupsScreen> createState() => _GroupsScreenState();
 }
 
-class _GroupsScreenState extends State<GroupsScreen>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _entranceCtrl;
-  late Animation<double> _entranceFade;
-  late Animation<Offset> _entranceSlide;
-
+class _GroupsScreenState extends State<GroupsScreen> {
   @override
   void initState() {
     super.initState();
-    _entranceCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 800),
-    );
-    _entranceFade = Tween<double>(
-      begin: 0.0,
-      end: 1.0,
-    ).animate(CurvedAnimation(parent: _entranceCtrl, curve: Curves.easeOut));
-    _entranceSlide =
-        Tween<Offset>(begin: const Offset(0, 0.05), end: Offset.zero).animate(
-          CurvedAnimation(parent: _entranceCtrl, curve: Curves.easeOutCubic),
-        );
-    _entranceCtrl.forward();
-
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<GroupProvider>().loadGroups();
+      if (mounted) context.read<GroupProvider>().loadGroups();
     });
   }
 
   @override
-  void dispose() {
-    _entranceCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        leading: Navigator.canPop(context)
-            ? IconButton(
-                icon: Icon(
-                  Icons.arrow_back_ios_new_rounded,
-                  color: cs.onSurface,
-                  size: 20,
-                ),
-                onPressed: () => Navigator.pop(context),
-              )
-            : null,
-        title: const FintechHeading(first: 'Shared', second: 'Expenses'),
-        toolbarHeight: 116,
+        title: const Text('Groups'),
         actions: [
-          IconButton(
-            icon: Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                gradient: AppColors.primaryGradient,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Icon(
-                Icons.add_rounded,
-                color: Colors.white,
-                size: 20,
-              ),
-            ),
+          IconButton.filledTonal(
+            tooltip: 'New group',
+            icon: const Icon(Icons.add_rounded),
             onPressed: () => _showCreateGroupSheet(context),
           ),
           const SizedBox(width: 8),
@@ -118,37 +72,29 @@ class _GroupsScreenState extends State<GroupsScreen>
             );
           }
 
-          return FadeTransition(
-            opacity: _entranceFade,
-            child: SlideTransition(
-              position: _entranceSlide,
-              child: ListView.builder(
-                physics: const BouncingScrollPhysics(
-                  parent: AlwaysScrollableScrollPhysics(),
-                ),
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 110),
-                itemCount: provider.groups.length,
-                itemBuilder: (context, index) {
-                  final group = provider.groups[index];
-                  return _GroupCard(
-                    group: group,
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => GroupDetailScreen(group: group),
-                        ),
-                      ).then((_) => provider.loadGroups());
-                    },
-                    onDelete: () async {
-                      HapticFeedback.mediumImpact();
-                      await provider.deleteGroup(group.id);
-                    },
-                  );
-                },
-              ),
+          return ListView.builder(
+            physics: const BouncingScrollPhysics(
+              parent: AlwaysScrollableScrollPhysics(),
             ),
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 110),
+            itemCount: provider.groups.length,
+            itemBuilder: (context, index) {
+              final group = provider.groups[index];
+              return _GroupCard(
+                group: group,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  Navigator.push(
+                    context,
+                    sharedAxisRoute(GroupDetailScreen(group: group)),
+                  ).then((_) => provider.loadGroups());
+                },
+                onDelete: () async {
+                  HapticFeedback.mediumImpact();
+                  await provider.deleteGroup(group.id);
+                },
+              );
+            },
           );
         },
       ),
@@ -158,6 +104,7 @@ class _GroupsScreenState extends State<GroupsScreen>
   void _showCreateGroupSheet(BuildContext context) {
     HapticFeedback.mediumImpact();
     showModalBottomSheet(
+      sheetAnimationStyle: AppMotion.sheet(context),
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -271,12 +218,14 @@ class _GroupCard extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 14),
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
-          color: cs.surface.withOpacity(0.8),
+          color: cs.surface.withValues(alpha: 0.8),
           borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: cs.outline.withOpacity(isDark ? 0.2 : 0.1)),
+          border: Border.all(
+            color: cs.outline.withValues(alpha: isDark ? 0.2 : 0.1),
+          ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(isDark ? 0.04 : 0.01),
+              color: Colors.black.withValues(alpha: isDark ? 0.04 : 0.01),
               blurRadius: 10,
               offset: const Offset(0, 4),
             ),
@@ -289,10 +238,10 @@ class _GroupCard extends StatelessWidget {
               width: 52,
               height: 52,
               decoration: BoxDecoration(
-                color: AppColors.primaryStart.withOpacity(0.12),
+                color: AppColors.primaryStart.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
-                  color: AppColors.primaryStart.withOpacity(0.15),
+                  color: AppColors.primaryStart.withValues(alpha: 0.15),
                 ),
               ),
               child: Center(
@@ -325,7 +274,7 @@ class _GroupCard extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
-                          color: cs.onSurface.withOpacity(0.45),
+                          color: cs.onSurface.withValues(alpha: 0.45),
                         ),
                       ),
                     ],
@@ -382,119 +331,48 @@ class _GroupCard extends StatelessWidget {
 // Empty State with Pulsing Breath Animation
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _EmptyGroupsState extends StatefulWidget {
-  final VoidCallback onCreateTap;
+class _EmptyGroupsState extends StatelessWidget {
   const _EmptyGroupsState({required this.onCreateTap});
-
-  @override
-  State<_EmptyGroupsState> createState() => _EmptyGroupsStateState();
-}
-
-class _EmptyGroupsStateState extends State<_EmptyGroupsState>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _breathCtrl;
-  late Animation<double> _breathAnim;
-
-  @override
-  void initState() {
-    super.initState();
-    _breathCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 3),
-    )..repeat(reverse: true);
-    _breathAnim = Tween<double>(
-      begin: 0.0,
-      end: 12.0,
-    ).animate(CurvedAnimation(parent: _breathCtrl, curve: Curves.easeInOut));
-  }
-
-  @override
-  void dispose() {
-    _breathCtrl.dispose();
-    super.dispose();
-  }
-
+  final VoidCallback onCreateTap;
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          AnimatedBuilder(
-            animation: _breathAnim,
-            builder: (context, child) {
-              return Transform.translate(
-                offset: Offset(0, -_breathAnim.value),
-                child: child,
-              );
-            },
-            child: Container(
-              width: 80,
-              height: 80,
-              decoration: BoxDecoration(
-                gradient: AppColors.primaryGradient,
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.primaryStart.withOpacity(0.3),
-                    blurRadius: 16,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: const Icon(
-                Icons.group_outlined,
-                size: 36,
-                color: Colors.white,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          children: [
+            Icon(
+              Icons.groups_outlined,
+              size: 54,
+              color: theme.colorScheme.primary,
+            ),
+            const SizedBox(height: 20),
+            Text(
+              'Split a shared expense',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.headlineSmall,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Create a group for a trip or household to track who paid and who owes what.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyLarge?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
-          ),
-          const SizedBox(height: 24),
-          Text(
-            'No Groups Yet',
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w500,
-              color: cs.onSurface,
-              letterSpacing: -0.3,
+            const SizedBox(height: 24),
+            FilledButton.icon(
+              onPressed: onCreateTap,
+              icon: const Icon(Icons.add),
+              label: const Text('Create a group'),
             ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Create a group to split bills\nwith friends and family',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: cs.onSurface.withOpacity(0.5),
-              fontWeight: FontWeight.w500,
-              height: 1.4,
-            ),
-          ),
-          const SizedBox(height: 28),
-          ElevatedButton.icon(
-            onPressed: widget.onCreateTap,
-            icon: const Icon(Icons.add_rounded, color: Colors.white),
-            label: const Text(
-              'CREATE GROUP',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primaryStart,
-              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Create Group Bottom Sheet with Focus Glow & keyboard awareness
-// ─────────────────────────────────────────────────────────────────────────────
 
 class _CreateGroupSheet extends StatefulWidget {
   const _CreateGroupSheet();
@@ -622,7 +500,7 @@ class _CreateGroupSheetState extends State<_CreateGroupSheet> {
       decoration: BoxDecoration(
         color: cs.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
-        border: Border.all(color: cs.outline.withOpacity(0.1)),
+        border: Border.all(color: cs.outline.withValues(alpha: 0.1)),
       ),
       child: SingleChildScrollView(
         physics: const BouncingScrollPhysics(),
@@ -635,7 +513,7 @@ class _CreateGroupSheetState extends State<_CreateGroupSheet> {
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: cs.outline.withOpacity(0.3),
+                  color: cs.outline.withValues(alpha: 0.3),
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -672,8 +550,8 @@ class _CreateGroupSheetState extends State<_CreateGroupSheet> {
                       margin: const EdgeInsets.only(right: 8),
                       decoration: BoxDecoration(
                         color: selected
-                            ? AppColors.primaryStart.withOpacity(0.15)
-                            : cs.onSurface.withOpacity(0.05),
+                            ? AppColors.primaryStart.withValues(alpha: 0.15)
+                            : cs.onSurface.withValues(alpha: 0.05),
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
                           color: selected
@@ -702,7 +580,7 @@ class _CreateGroupSheetState extends State<_CreateGroupSheet> {
                 boxShadow: _nameNode.hasFocus
                     ? [
                         BoxShadow(
-                          color: AppColors.primaryStart.withOpacity(0.15),
+                          color: AppColors.primaryStart.withValues(alpha: 0.15),
                           blurRadius: 8,
                           spreadRadius: 1,
                         ),
@@ -719,7 +597,7 @@ class _CreateGroupSheetState extends State<_CreateGroupSheet> {
                 decoration: InputDecoration(
                   labelText: 'Group Name',
                   filled: true,
-                  fillColor: cs.onSurface.withOpacity(0.04),
+                  fillColor: cs.onSurface.withValues(alpha: 0.04),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
                     borderSide: BorderSide.none,
@@ -743,7 +621,7 @@ class _CreateGroupSheetState extends State<_CreateGroupSheet> {
                 boxShadow: _descNode.hasFocus
                     ? [
                         BoxShadow(
-                          color: AppColors.primaryStart.withOpacity(0.15),
+                          color: AppColors.primaryStart.withValues(alpha: 0.15),
                           blurRadius: 8,
                           spreadRadius: 1,
                         ),
@@ -760,7 +638,7 @@ class _CreateGroupSheetState extends State<_CreateGroupSheet> {
                 decoration: InputDecoration(
                   labelText: 'Description (Optional)',
                   filled: true,
-                  fillColor: cs.onSurface.withOpacity(0.04),
+                  fillColor: cs.onSurface.withValues(alpha: 0.04),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
                     borderSide: BorderSide.none,
@@ -783,7 +661,7 @@ class _CreateGroupSheetState extends State<_CreateGroupSheet> {
                 Text(
                   'MEMBERS',
                   style: TextStyle(
-                    color: cs.onSurface.withOpacity(0.5),
+                    color: cs.onSurface.withValues(alpha: 0.5),
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
                     letterSpacing: 1.0,
@@ -803,12 +681,14 @@ class _CreateGroupSheetState extends State<_CreateGroupSheet> {
               (m) => Container(
                 margin: const EdgeInsets.only(bottom: 8),
                 decoration: BoxDecoration(
-                  color: cs.onSurface.withOpacity(0.04),
+                  color: cs.onSurface.withValues(alpha: 0.04),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: ListTile(
                   leading: CircleAvatar(
-                    backgroundColor: AppColors.primaryEnd.withOpacity(0.18),
+                    backgroundColor: AppColors.primaryEnd.withValues(
+                      alpha: 0.18,
+                    ),
                     child: Text(
                       m.name[0],
                       style: const TextStyle(
@@ -1116,7 +996,7 @@ class _EditGroupSheetState extends State<_EditGroupSheet> {
       decoration: BoxDecoration(
         color: cs.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
-        border: Border.all(color: cs.outline.withOpacity(0.1)),
+        border: Border.all(color: cs.outline.withValues(alpha: 0.1)),
       ),
       child: SingleChildScrollView(
         physics: const BouncingScrollPhysics(),
@@ -1129,7 +1009,7 @@ class _EditGroupSheetState extends State<_EditGroupSheet> {
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: cs.outline.withOpacity(0.3),
+                  color: cs.outline.withValues(alpha: 0.3),
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -1166,8 +1046,8 @@ class _EditGroupSheetState extends State<_EditGroupSheet> {
                       margin: const EdgeInsets.only(right: 8),
                       decoration: BoxDecoration(
                         color: selected
-                            ? AppColors.primaryStart.withOpacity(0.15)
-                            : cs.onSurface.withOpacity(0.05),
+                            ? AppColors.primaryStart.withValues(alpha: 0.15)
+                            : cs.onSurface.withValues(alpha: 0.05),
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
                           color: selected
@@ -1196,7 +1076,7 @@ class _EditGroupSheetState extends State<_EditGroupSheet> {
                 boxShadow: _nameNode.hasFocus
                     ? [
                         BoxShadow(
-                          color: AppColors.primaryStart.withOpacity(0.15),
+                          color: AppColors.primaryStart.withValues(alpha: 0.15),
                           blurRadius: 8,
                           spreadRadius: 1,
                         ),
@@ -1213,7 +1093,7 @@ class _EditGroupSheetState extends State<_EditGroupSheet> {
                 decoration: InputDecoration(
                   labelText: 'Group Name',
                   filled: true,
-                  fillColor: cs.onSurface.withOpacity(0.04),
+                  fillColor: cs.onSurface.withValues(alpha: 0.04),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
                     borderSide: BorderSide.none,
@@ -1237,7 +1117,7 @@ class _EditGroupSheetState extends State<_EditGroupSheet> {
                 boxShadow: _descNode.hasFocus
                     ? [
                         BoxShadow(
-                          color: AppColors.primaryStart.withOpacity(0.15),
+                          color: AppColors.primaryStart.withValues(alpha: 0.15),
                           blurRadius: 8,
                           spreadRadius: 1,
                         ),
@@ -1254,7 +1134,7 @@ class _EditGroupSheetState extends State<_EditGroupSheet> {
                 decoration: InputDecoration(
                   labelText: 'Description (Optional)',
                   filled: true,
-                  fillColor: cs.onSurface.withOpacity(0.04),
+                  fillColor: cs.onSurface.withValues(alpha: 0.04),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
                     borderSide: BorderSide.none,
@@ -1277,7 +1157,7 @@ class _EditGroupSheetState extends State<_EditGroupSheet> {
                 Text(
                   'MEMBERS (TAP TO EDIT)',
                   style: TextStyle(
-                    color: cs.onSurface.withOpacity(0.5),
+                    color: cs.onSurface.withValues(alpha: 0.5),
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
                     letterSpacing: 1.0,
@@ -1297,13 +1177,15 @@ class _EditGroupSheetState extends State<_EditGroupSheet> {
               (m) => Container(
                 margin: const EdgeInsets.only(bottom: 8),
                 decoration: BoxDecoration(
-                  color: cs.onSurface.withOpacity(0.04),
+                  color: cs.onSurface.withValues(alpha: 0.04),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: ListTile(
                   onTap: () => _editMember(m),
                   leading: CircleAvatar(
-                    backgroundColor: AppColors.primaryEnd.withOpacity(0.18),
+                    backgroundColor: AppColors.primaryEnd.withValues(
+                      alpha: 0.18,
+                    ),
                     child: Text(
                       m.name[0],
                       style: const TextStyle(
@@ -1423,7 +1305,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<GroupProvider>().loadExpenses(widget.group.id);
+      if (mounted) context.read<GroupProvider>().loadExpenses(widget.group.id);
     });
   }
 
@@ -1436,6 +1318,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
   void _showEditGroupSheet(BuildContext context, Group currentGroup) {
     HapticFeedback.mediumImpact();
     showModalBottomSheet(
+      sheetAnimationStyle: AppMotion.sheet(context),
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -1460,7 +1343,12 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
 
         final isAdmin = group.isAdmin(currentUserId);
         final expenses = provider.expensesForGroup(group.id);
-        final total = expenses.fold(0.0, (s, e) => s + e.totalAmount);
+        final linked = context.watch<ExpenseProvider>().expenses.where(
+          (e) => e.allocation?.groupId == group.id,
+        );
+        final total =
+            expenses.fold(0.0, (s, e) => s + e.totalAmount) +
+            linked.fold<double>(0, (n, e) => n + e.grossAmount);
         final perPerson = group.members.isEmpty
             ? 0.0
             : total / group.members.length;
@@ -1476,8 +1364,12 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     colors: [
-                      AppColors.primaryStart.withOpacity(isDark ? 0.85 : 0.92),
-                      AppColors.primaryEnd.withOpacity(isDark ? 0.65 : 0.80),
+                      AppColors.primaryStart.withValues(
+                        alpha: isDark ? 0.85 : 0.92,
+                      ),
+                      AppColors.primaryEnd.withValues(
+                        alpha: isDark ? 0.65 : 0.80,
+                      ),
                     ],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
@@ -1488,7 +1380,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: AppColors.primaryStart.withOpacity(0.25),
+                      color: AppColors.primaryStart.withValues(alpha: 0.25),
                       blurRadius: 24,
                       offset: const Offset(0, 8),
                     ),
@@ -1507,7 +1399,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                             width: 36,
                             height: 36,
                             decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.18),
+                              color: Colors.white.withValues(alpha: 0.18),
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: const Icon(
@@ -1524,7 +1416,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                               width: 36,
                               height: 36,
                               decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.18),
+                                color: Colors.white.withValues(alpha: 0.18),
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               child: const Icon(
@@ -1547,11 +1439,11 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                           width: 64,
                           height: 64,
                           decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.18),
+                            color: Colors.white.withValues(alpha: 0.18),
                             borderRadius: BorderRadius.circular(20),
                             boxShadow: [
                               BoxShadow(
-                                color: Colors.black.withOpacity(0.12),
+                                color: Colors.black.withValues(alpha: 0.12),
                                 blurRadius: 12,
                                 offset: const Offset(0, 4),
                               ),
@@ -1584,7 +1476,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                                     'Shared expenses split evenly',
                                 style: TextStyle(
                                   fontSize: 12,
-                                  color: Colors.white.withOpacity(0.72),
+                                  color: Colors.white.withValues(alpha: 0.72),
                                   fontWeight: FontWeight.w500,
                                 ),
                               ),
@@ -1603,7 +1495,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                         ),
                         const SizedBox(width: 10),
                         _statChip(
-                          'Per Person',
+                          'Average',
                           CurrencyFormatter.format(perPerson),
                         ),
                         const SizedBox(width: 10),
@@ -1622,13 +1514,13 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                 child: Container(
                   padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
-                    color: cs.onSurface.withOpacity(0.06),
+                    color: cs.onSurface.withValues(alpha: 0.06),
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: TabBar(
                     controller: _tabController,
                     labelColor: Colors.white,
-                    unselectedLabelColor: cs.onSurface.withOpacity(0.5),
+                    unselectedLabelColor: cs.onSurface.withValues(alpha: 0.5),
                     indicatorSize: TabBarIndicatorSize.tab,
                     dividerColor: Colors.transparent,
                     indicator: BoxDecoration(
@@ -1636,7 +1528,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                       gradient: AppColors.primaryGradient,
                       boxShadow: [
                         BoxShadow(
-                          color: AppColors.primaryStart.withOpacity(0.3),
+                          color: AppColors.primaryStart.withValues(alpha: 0.3),
                           blurRadius: 8,
                           offset: const Offset(0, 2),
                         ),
@@ -1702,7 +1594,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
         decoration: BoxDecoration(
-          color: Colors.white.withOpacity(0.14),
+          color: Colors.white.withValues(alpha: 0.14),
           borderRadius: BorderRadius.circular(14),
         ),
         child: Column(
@@ -1720,7 +1612,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
             Text(
               label,
               style: TextStyle(
-                color: Colors.white.withOpacity(0.65),
+                color: Colors.white.withValues(alpha: 0.65),
                 fontSize: 10,
                 fontWeight: FontWeight.w600,
               ),
@@ -1734,6 +1626,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
   void _showAddExpenseSheet(BuildContext context) {
     HapticFeedback.mediumImpact();
     showModalBottomSheet(
+      sheetAnimationStyle: AppMotion.sheet(context),
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -1754,32 +1647,18 @@ class _ExpensesTab extends StatefulWidget {
   State<_ExpensesTab> createState() => _ExpensesTabState();
 }
 
-class _ExpensesTabState extends State<_ExpensesTab>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _animController;
-
-  @override
-  void initState() {
-    super.initState();
-    _animController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1000),
-    );
-    _animController.forward();
-  }
-
-  @override
-  void dispose() {
-    _animController.dispose();
-    super.dispose();
-  }
-
+class _ExpensesTabState extends State<_ExpensesTab> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Consumer<GroupProvider>(
       builder: (context, provider, _) {
         final expenses = provider.expensesForGroup(widget.group.id);
+        final linked = context
+            .watch<ExpenseProvider>()
+            .expenses
+            .where((e) => e.allocation?.groupId == widget.group.id)
+            .toList();
 
         if (provider.isLoading) {
           return const Center(
@@ -1790,13 +1669,13 @@ class _ExpensesTabState extends State<_ExpensesTab>
           );
         }
 
-        if (expenses.isEmpty) {
+        if (expenses.isEmpty && linked.isEmpty) {
           return Center(
             child: Text(
               'No expenses yet.\nTap ADD EXPENSE to start splitting!',
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: cs.onSurface.withOpacity(0.5),
+                color: cs.onSurface.withValues(alpha: 0.5),
                 fontWeight: FontWeight.w500,
                 height: 1.4,
               ),
@@ -1807,93 +1686,57 @@ class _ExpensesTabState extends State<_ExpensesTab>
         return ListView.builder(
           physics: const BouncingScrollPhysics(),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-          itemCount: expenses.length,
+          itemCount: expenses.length + linked.length,
           itemBuilder: (_, i) {
-            final double startTime = (i * 60) / 1000;
-            final double endTime = (startTime + 0.45).clamp(0.0, 1.0);
-            final double clampedStart = startTime.clamp(0.0, 0.9);
-            final double clampedEnd = endTime.clamp(clampedStart + 0.1, 1.0);
-
-            final fadeAnim = Tween<double>(begin: 0.0, end: 1.0).animate(
-              CurvedAnimation(
-                parent: _animController,
-                curve: Interval(
-                  clampedStart,
-                  clampedEnd,
-                  curve: Curves.easeOut,
+            if (i < linked.length) return LinkedPaymentTile(linked[i]);
+            final expense = expenses[i - linked.length];
+            return Dismissible(
+              key: Key(expense.id),
+              direction: DismissDirection.endToStart,
+              background: Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                alignment: Alignment.centerRight,
+                padding: const EdgeInsets.only(right: 20),
+                decoration: BoxDecoration(
+                  color: Colors.red.withValues(alpha: 0.85),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: const Icon(
+                  Icons.delete_outline_rounded,
+                  color: Colors.white,
+                  size: 24,
                 ),
               ),
-            );
-
-            final slideAnim =
-                Tween<Offset>(
-                  begin: const Offset(0.0, 0.35),
-                  end: Offset.zero,
-                ).animate(
-                  CurvedAnimation(
-                    parent: _animController,
-                    curve: Interval(
-                      clampedStart,
-                      clampedEnd,
-                      curve: Curves.easeOutCubic,
-                    ),
-                  ),
+              onDismissed: (_) {
+                HapticFeedback.mediumImpact();
+                provider.deleteExpense(
+                  groupId: widget.group.id,
+                  expenseId: expense.id,
                 );
-
-            final expense = expenses[i];
-
-            return FadeTransition(
-              opacity: fadeAnim,
-              child: SlideTransition(
-                position: slideAnim,
-                child: Dismissible(
-                  key: Key(expense.id),
-                  direction: DismissDirection.endToStart,
-                  background: Container(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    alignment: Alignment.centerRight,
-                    padding: const EdgeInsets.only(right: 20),
-                    decoration: BoxDecoration(
-                      color: Colors.red.withOpacity(0.85),
-                      borderRadius: BorderRadius.circular(18),
+              },
+              child: GestureDetector(
+                onTap: () {
+                  showModalBottomSheet(
+                    sheetAnimationStyle: AppMotion.sheet(context),
+                    context: context,
+                    isScrollControlled: true,
+                    backgroundColor: Colors.transparent,
+                    builder: (ctx) => _ExpenseSplitSheet(
+                      expense: expense,
+                      group: widget.group,
                     ),
-                    child: const Icon(
-                      Icons.delete_outline_rounded,
-                      color: Colors.white,
-                      size: 24,
-                    ),
-                  ),
-                  onDismissed: (_) {
+                  );
+                },
+                child: _ExpenseRow(
+                  expense: expense,
+                  group: widget.group,
+                  onDelete: () {
                     HapticFeedback.mediumImpact();
                     provider.deleteExpense(
                       groupId: widget.group.id,
                       expenseId: expense.id,
                     );
                   },
-                  child: GestureDetector(
-                    onTap: () {
-                      showModalBottomSheet(
-                        context: context,
-                        isScrollControlled: true,
-                        backgroundColor: Colors.transparent,
-                        builder: (ctx) => _ExpenseSplitSheet(
-                          expense: expense,
-                          group: widget.group,
-                        ),
-                      );
-                    },
-                    child: _ExpenseRow(
-                      expense: expense,
-                      group: widget.group,
-                      onDelete: () {
-                        HapticFeedback.mediumImpact();
-                        provider.deleteExpense(
-                          groupId: widget.group.id,
-                          expenseId: expense.id,
-                        );
-                      },
-                    ),
-                  ),
                 ),
               ),
             );
@@ -1936,12 +1779,12 @@ class _ExpenseRow extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: cs.surface.withOpacity(0.85),
+        color: cs.surface.withValues(alpha: 0.85),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: cs.outline.withOpacity(0.1)),
+        border: Border.all(color: cs.outline.withValues(alpha: 0.1)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+            color: Colors.black.withValues(alpha: 0.04),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -1972,7 +1815,7 @@ class _ExpenseRow extends StatelessWidget {
               height: 42,
               decoration: BoxDecoration(
                 color: (isPending ? Colors.orange : AppColors.success)
-                    .withOpacity(0.12),
+                    .withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Icon(
@@ -2003,7 +1846,7 @@ class _ExpenseRow extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w500,
-                      color: cs.onSurface.withOpacity(0.5),
+                      color: cs.onSurface.withValues(alpha: 0.5),
                     ),
                   ),
                 ],
@@ -2033,7 +1876,7 @@ class _ExpenseRow extends StatelessWidget {
                   ),
                   decoration: BoxDecoration(
                     color: (isPending ? Colors.orange : AppColors.success)
-                        .withOpacity(0.12),
+                        .withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
@@ -2076,30 +1919,7 @@ class _BalancesTab extends StatefulWidget {
   State<_BalancesTab> createState() => _BalancesTabState();
 }
 
-class _BalancesTabState extends State<_BalancesTab>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _checkController;
-  late final Animation<double> _scaleAnimation;
-
-  @override
-  void initState() {
-    super.initState();
-    _checkController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1000),
-    );
-    _scaleAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _checkController, curve: Curves.elasticOut),
-    );
-    _checkController.forward();
-  }
-
-  @override
-  void dispose() {
-    _checkController.dispose();
-    super.dispose();
-  }
-
+class _BalancesTabState extends State<_BalancesTab> {
   Widget _buildAvatar(String name, {List<Color>? colors}) {
     final initials = name.isNotEmpty ? name[0].toUpperCase() : '?';
     final grad = colors ?? [AppColors.primaryStart, AppColors.primaryEnd];
@@ -2115,7 +1935,7 @@ class _BalancesTabState extends State<_BalancesTab>
         shape: BoxShape.circle,
         boxShadow: [
           BoxShadow(
-            color: grad.first.withOpacity(0.3),
+            color: grad.first.withValues(alpha: 0.3),
             blurRadius: 6,
             offset: const Offset(0, 2),
           ),
@@ -2141,24 +1961,38 @@ class _BalancesTabState extends State<_BalancesTab>
       builder: (context, provider, _) {
         final debts = provider.debtSummaryForGroup(widget.group.id);
 
-        if (debts.isEmpty) {
+        final linked = context
+            .watch<ExpenseProvider>()
+            .expenses
+            .where(
+              (e) =>
+                  e.allocation?.groupId == widget.group.id &&
+                  e.allocation!.outstanding > 0,
+            )
+            .toList();
+        if (debts.isEmpty && linked.isEmpty) {
           return Center(
-            child: AnimatedBuilder(
-              animation: _scaleAnimation,
-              builder: (context, child) {
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(
+                begin: MediaQuery.disableAnimationsOf(context) ? 1 : 0,
+                end: 1,
+              ),
+              duration: AppMotion.duration(context, AppMotion.chart),
+              curve: AppMotion.curve,
+              builder: (context, t, child) {
                 return Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    ScaleTransition(
-                      scale: _scaleAnimation,
+                    Transform.scale(
+                      scale: .84 + .16 * t,
                       child: Container(
                         padding: const EdgeInsets.all(20),
                         decoration: BoxDecoration(
-                          color: AppColors.success.withOpacity(0.12),
+                          color: AppColors.success.withValues(alpha: 0.12),
                           shape: BoxShape.circle,
                           boxShadow: [
                             BoxShadow(
-                              color: AppColors.success.withOpacity(0.15),
+                              color: AppColors.success.withValues(alpha: 0.15),
                               blurRadius: 20,
                             ),
                           ],
@@ -2168,9 +2002,7 @@ class _BalancesTabState extends State<_BalancesTab>
                           children: [
                             CustomPaint(
                               size: const Size(120, 120),
-                              painter: _ConfettiPainter(
-                                progress: _scaleAnimation.value,
-                              ),
+                              painter: _ConfettiPainter(progress: t),
                             ),
                             const Icon(
                               Icons.check_circle_rounded,
@@ -2196,7 +2028,7 @@ class _BalancesTabState extends State<_BalancesTab>
                       'No outstanding debts in this group.',
                       style: TextStyle(
                         fontSize: 13,
-                        color: cs.onSurface.withOpacity(0.5),
+                        color: cs.onSurface.withValues(alpha: 0.5),
                         fontWeight: FontWeight.w500,
                       ),
                     ),
@@ -2210,13 +2042,10 @@ class _BalancesTabState extends State<_BalancesTab>
         return ListView.builder(
           physics: const BouncingScrollPhysics(),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-          itemCount: debts.length,
+          itemCount: debts.length + linked.length,
           itemBuilder: (_, i) {
-            final debt = debts[i];
-            final debtor = widget.group.members.firstWhere(
-              (m) => m.id == debt.fromMemberId,
-              orElse: () => SplitMember(name: 'Unknown'),
-            );
+            if (i < linked.length) return LinkedPaymentTile(linked[i]);
+            final debt = debts[i - linked.length];
             final creditor = widget.group.members.firstWhere(
               (m) => m.id == debt.toMemberId,
               orElse: () => SplitMember(name: 'Unknown'),
@@ -2228,12 +2057,12 @@ class _BalancesTabState extends State<_BalancesTab>
               margin: const EdgeInsets.only(bottom: 14),
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: cs.surface.withOpacity(0.85),
+                color: cs.surface.withValues(alpha: 0.85),
                 borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: cs.outline.withOpacity(0.1)),
+                border: Border.all(color: cs.outline.withValues(alpha: 0.1)),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.04),
+                    color: Colors.black.withValues(alpha: 0.04),
                     blurRadius: 8,
                     offset: const Offset(0, 2),
                   ),
@@ -2252,12 +2081,12 @@ class _BalancesTabState extends State<_BalancesTab>
                       Container(
                         padding: const EdgeInsets.all(5),
                         decoration: BoxDecoration(
-                          color: cs.onSurface.withOpacity(0.07),
+                          color: cs.onSurface.withValues(alpha: 0.07),
                           shape: BoxShape.circle,
                         ),
                         child: Icon(
                           Icons.arrow_forward_rounded,
-                          color: cs.onSurface.withOpacity(0.4),
+                          color: cs.onSurface.withValues(alpha: 0.4),
                           size: 14,
                         ),
                       ),
@@ -2277,26 +2106,19 @@ class _BalancesTabState extends State<_BalancesTab>
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
-                                color: cs.onSurface.withOpacity(0.8),
+                                color: cs.onSurface.withValues(alpha: 0.8),
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
                             const SizedBox(height: 4),
-                            TweenAnimationBuilder<double>(
-                              tween: Tween<double>(begin: 0, end: debt.amount),
-                              duration: const Duration(milliseconds: 1000),
-                              curve: Curves.easeOutQuart,
-                              builder: (context, val, child) {
-                                return Text(
-                                  CurrencyFormatter.format(val),
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w900,
-                                    color: Colors.redAccent,
-                                  ),
-                                );
-                              },
+                            Text(
+                              CurrencyFormatter.formatPrecise(debt.amount),
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w900,
+                                color: Colors.redAccent,
+                              ),
                             ),
                           ],
                         ),
@@ -2304,16 +2126,57 @@ class _BalancesTabState extends State<_BalancesTab>
                       GestureDetector(
                         onTap: () async {
                           HapticFeedback.mediumImpact();
-                          await context.read<GroupProvider>().settleNetDebt(
-                            groupId: widget.group.id,
-                            fromMemberId: debt.fromMemberId,
-                            toMemberId: debt.toMemberId,
-                            netAmount: debt.amount,
-                            members: widget.group.members,
-                            launchUpi: hasUpi,
+                          final launch = await showDialog<bool>(
+                            context: context,
+                            builder: (context) => AlertDialog(
+                              title: Text(
+                                'Settle ${CurrencyFormatter.formatPrecise(debt.amount)}?',
+                              ),
+                              content: Text(
+                                'Only confirm if ${debt.fromName} has paid ${debt.toName}. Opening UPI leaves the balance unchanged.',
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(context),
+                                  child: const Text('Cancel'),
+                                ),
+                                if (hasUpi)
+                                  TextButton(
+                                    onPressed: () =>
+                                        Navigator.pop(context, true),
+                                    child: const Text('Open UPI'),
+                                  ),
+                                FilledButton(
+                                  onPressed: () =>
+                                      Navigator.pop(context, false),
+                                  child: const Text('Confirm received'),
+                                ),
+                              ],
+                            ),
                           );
+                          if (launch == null || !context.mounted) return;
+                          final ok = await context
+                              .read<GroupProvider>()
+                              .settleNetDebt(
+                                groupId: widget.group.id,
+                                fromMemberId: debt.fromMemberId,
+                                toMemberId: debt.toMemberId,
+                                netAmount: debt.amount,
+                                members: widget.group.members,
+                                launchUpi: launch,
+                              );
 
                           if (context.mounted) {
+                            if (!ok) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Could not complete the action. Refresh the balance and try again.',
+                                  ),
+                                ),
+                              );
+                              return;
+                            }
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
                                 content: Row(
@@ -2325,9 +2188,9 @@ class _BalancesTabState extends State<_BalancesTab>
                                     const SizedBox(width: 12),
                                     Expanded(
                                       child: Text(
-                                        hasUpi
-                                            ? 'Launched payment to ${creditor.name}!'
-                                            : 'Settled outstanding debt offline!',
+                                        launch
+                                            ? 'Check UPI before confirming receipt.'
+                                            : 'Payment recorded.',
                                         style: TextStyle(
                                           color: cs.onSurface,
                                           fontSize: 13,
@@ -2354,8 +2217,8 @@ class _BalancesTabState extends State<_BalancesTab>
                                 ? AppColors.primaryGradient
                                 : LinearGradient(
                                     colors: [
-                                      cs.onSurface.withOpacity(0.12),
-                                      cs.onSurface.withOpacity(0.08),
+                                      cs.onSurface.withValues(alpha: 0.12),
+                                      cs.onSurface.withValues(alpha: 0.08),
                                     ],
                                     begin: Alignment.topLeft,
                                     end: Alignment.bottomRight,
@@ -2364,8 +2227,8 @@ class _BalancesTabState extends State<_BalancesTab>
                             boxShadow: hasUpi
                                 ? [
                                     BoxShadow(
-                                      color: AppColors.primaryStart.withOpacity(
-                                        0.3,
+                                      color: AppColors.primaryStart.withValues(
+                                        alpha: 0.3,
                                       ),
                                       blurRadius: 8,
                                       offset: const Offset(0, 3),
@@ -2389,7 +2252,7 @@ class _BalancesTabState extends State<_BalancesTab>
                                 style: TextStyle(
                                   color: hasUpi
                                       ? Colors.white
-                                      : cs.onSurface.withOpacity(0.7),
+                                      : cs.onSurface.withValues(alpha: 0.7),
                                   fontSize: 10,
                                   fontWeight: FontWeight.bold,
                                   letterSpacing: 0.5,
@@ -2408,7 +2271,7 @@ class _BalancesTabState extends State<_BalancesTab>
                         Icon(
                           Icons.info_outline_rounded,
                           size: 12,
-                          color: cs.onSurface.withOpacity(0.35),
+                          color: cs.onSurface.withValues(alpha: 0.35),
                         ),
                         const SizedBox(width: 6),
                         Expanded(
@@ -2416,7 +2279,7 @@ class _BalancesTabState extends State<_BalancesTab>
                             'Add a UPI ID for ${creditor.name} in Group Settings to pay directly via Google Pay.',
                             style: TextStyle(
                               fontSize: 10,
-                              color: cs.onSurface.withOpacity(0.4),
+                              color: cs.onSurface.withValues(alpha: 0.4),
                               fontWeight: FontWeight.w500,
                             ),
                           ),
@@ -2458,7 +2321,7 @@ class _ConfettiPainter extends CustomPainter {
       final x = center.dx + radius * math.cos(angle);
       final y = center.dy + radius * math.sin(angle);
 
-      paint.color = colors[i % colors.length].withOpacity(maxOpacity);
+      paint.color = colors[i % colors.length].withValues(alpha: maxOpacity);
       final double particleSize = 2.5 * (1.0 - progress * 0.5);
       canvas.drawCircle(Offset(x, y), particleSize, paint);
     }
@@ -2520,7 +2383,7 @@ class _AddGroupExpenseSheetState extends State<_AddGroupExpenseSheet> {
       decoration: BoxDecoration(
         color: cs.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
-        border: Border.all(color: cs.outline.withOpacity(0.1)),
+        border: Border.all(color: cs.outline.withValues(alpha: 0.1)),
       ),
       child: SingleChildScrollView(
         physics: const BouncingScrollPhysics(),
@@ -2533,7 +2396,7 @@ class _AddGroupExpenseSheetState extends State<_AddGroupExpenseSheet> {
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: cs.outline.withOpacity(0.3),
+                  color: cs.outline.withValues(alpha: 0.3),
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -2556,7 +2419,7 @@ class _AddGroupExpenseSheetState extends State<_AddGroupExpenseSheet> {
                 boxShadow: _titleNode.hasFocus
                     ? [
                         BoxShadow(
-                          color: AppColors.primaryStart.withOpacity(0.15),
+                          color: AppColors.primaryStart.withValues(alpha: 0.15),
                           blurRadius: 8,
                           spreadRadius: 1,
                         ),
@@ -2573,7 +2436,7 @@ class _AddGroupExpenseSheetState extends State<_AddGroupExpenseSheet> {
                 decoration: InputDecoration(
                   labelText: 'What is this for?',
                   filled: true,
-                  fillColor: cs.onSurface.withOpacity(0.04),
+                  fillColor: cs.onSurface.withValues(alpha: 0.04),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
                     borderSide: BorderSide.none,
@@ -2597,7 +2460,7 @@ class _AddGroupExpenseSheetState extends State<_AddGroupExpenseSheet> {
                 boxShadow: _amountNode.hasFocus
                     ? [
                         BoxShadow(
-                          color: AppColors.primaryStart.withOpacity(0.15),
+                          color: AppColors.primaryStart.withValues(alpha: 0.15),
                           blurRadius: 8,
                           spreadRadius: 1,
                         ),
@@ -2616,7 +2479,7 @@ class _AddGroupExpenseSheetState extends State<_AddGroupExpenseSheet> {
                   labelText: 'Total Amount',
                   prefixText: '₹ ',
                   filled: true,
-                  fillColor: cs.onSurface.withOpacity(0.04),
+                  fillColor: cs.onSurface.withValues(alpha: 0.04),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
                     borderSide: BorderSide.none,
@@ -2636,7 +2499,7 @@ class _AddGroupExpenseSheetState extends State<_AddGroupExpenseSheet> {
             Text(
               'PAID BY',
               style: TextStyle(
-                color: cs.onSurface.withOpacity(0.5),
+                color: cs.onSurface.withValues(alpha: 0.5),
                 fontSize: 11,
                 fontWeight: FontWeight.bold,
                 letterSpacing: 1.0,
@@ -2655,11 +2518,11 @@ class _AddGroupExpenseSheetState extends State<_AddGroupExpenseSheet> {
                     HapticFeedback.selectionClick();
                     setState(() => _selectedPayerId = member.id);
                   },
-                  selectedColor: AppColors.primaryStart.withOpacity(0.15),
+                  selectedColor: AppColors.primaryStart.withValues(alpha: 0.15),
                   labelStyle: TextStyle(
                     color: selected
                         ? AppColors.primaryStart
-                        : cs.onSurface.withOpacity(0.6),
+                        : cs.onSurface.withValues(alpha: 0.6),
                     fontWeight: selected ? FontWeight.bold : FontWeight.normal,
                   ),
                 );
@@ -2776,6 +2639,7 @@ class _ExpenseSplitSheetState extends State<_ExpenseSplitSheet>
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     showModalBottomSheet(
+      sheetAnimationStyle: AppMotion.sheet(context),
       context: context,
       backgroundColor: Colors.transparent,
       builder: (ctx) => BackdropFilter(
@@ -2783,14 +2647,14 @@ class _ExpenseSplitSheetState extends State<_ExpenseSplitSheet>
         child: Container(
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
-            color: cs.surface.withOpacity(0.85),
+            color: cs.surface.withValues(alpha: 0.85),
             borderRadius: const BorderRadius.only(
               topLeft: Radius.circular(28),
               topRight: Radius.circular(28),
             ),
             border: Border(
               top: BorderSide(
-                color: cs.outline.withOpacity(isDark ? 0.25 : 0.12),
+                color: cs.outline.withValues(alpha: isDark ? 0.25 : 0.12),
               ),
             ),
           ),
@@ -2801,7 +2665,7 @@ class _ExpenseSplitSheetState extends State<_ExpenseSplitSheet>
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: cs.onSurface.withOpacity(0.15),
+                  color: cs.onSurface.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -2822,7 +2686,7 @@ class _ExpenseSplitSheetState extends State<_ExpenseSplitSheet>
                 style: TextStyle(
                   fontFamily: 'Outfit',
                   fontSize: 14,
-                  color: cs.onSurface.withOpacity(0.7),
+                  color: cs.onSurface.withValues(alpha: 0.7),
                 ),
               ),
               const SizedBox(height: 24),
@@ -2833,7 +2697,9 @@ class _ExpenseSplitSheetState extends State<_ExpenseSplitSheet>
                       onPressed: () => Navigator.pop(ctx),
                       style: OutlinedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 14),
-                        side: BorderSide(color: cs.outline.withOpacity(0.3)),
+                        side: BorderSide(
+                          color: cs.outline.withValues(alpha: 0.3),
+                        ),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(16),
                         ),
@@ -2843,7 +2709,7 @@ class _ExpenseSplitSheetState extends State<_ExpenseSplitSheet>
                         style: TextStyle(
                           fontFamily: 'Outfit',
                           fontWeight: FontWeight.bold,
-                          color: cs.onSurface.withOpacity(0.8),
+                          color: cs.onSurface.withValues(alpha: 0.8),
                         ),
                       ),
                     ),
@@ -2920,14 +2786,14 @@ class _ExpenseSplitSheetState extends State<_ExpenseSplitSheet>
           MediaQuery.of(context).viewInsets.bottom + 24,
         ),
         decoration: BoxDecoration(
-          color: cs.surface.withOpacity(0.8),
+          color: cs.surface.withValues(alpha: 0.8),
           borderRadius: const BorderRadius.only(
             topLeft: Radius.circular(28),
             topRight: Radius.circular(28),
           ),
           border: Border(
             top: BorderSide(
-              color: cs.outline.withOpacity(isDark ? 0.25 : 0.12),
+              color: cs.outline.withValues(alpha: isDark ? 0.25 : 0.12),
             ),
           ),
         ),
@@ -2940,7 +2806,7 @@ class _ExpenseSplitSheetState extends State<_ExpenseSplitSheet>
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: cs.onSurface.withOpacity(0.15),
+                  color: cs.onSurface.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -2968,7 +2834,7 @@ class _ExpenseSplitSheetState extends State<_ExpenseSplitSheet>
                         style: TextStyle(
                           fontFamily: 'Outfit',
                           fontSize: 14,
-                          color: cs.onSurface.withOpacity(0.6),
+                          color: cs.onSurface.withValues(alpha: 0.6),
                         ),
                       ),
                     ],
@@ -2981,10 +2847,10 @@ class _ExpenseSplitSheetState extends State<_ExpenseSplitSheet>
                   ),
                   decoration: BoxDecoration(
                     color: widget.expense.status == SplitStatus.settled
-                        ? AppColors.success.withOpacity(0.18)
+                        ? AppColors.success.withValues(alpha: 0.18)
                         : widget.expense.status == SplitStatus.partiallyPaid
-                        ? AppColors.primaryEnd.withOpacity(0.18)
-                        : AppColors.accent.withOpacity(0.12),
+                        ? AppColors.primaryEnd.withValues(alpha: 0.18)
+                        : AppColors.accent.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
@@ -3011,7 +2877,7 @@ class _ExpenseSplitSheetState extends State<_ExpenseSplitSheet>
                 fontSize: 11,
                 fontWeight: FontWeight.bold,
                 letterSpacing: 1.0,
-                color: cs.onSurface.withOpacity(0.4),
+                color: cs.onSurface.withValues(alpha: 0.4),
               ),
             ),
             const SizedBox(height: 12),
@@ -3040,12 +2906,12 @@ class _ExpenseSplitSheetState extends State<_ExpenseSplitSheet>
                         vertical: 12,
                       ),
                       decoration: BoxDecoration(
-                        color: cs.onSurface.withOpacity(0.04),
+                        color: cs.onSurface.withValues(alpha: 0.04),
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(
                           color: isPayer
-                              ? AppColors.primaryStart.withOpacity(0.2)
-                              : cs.outline.withOpacity(0.05),
+                              ? AppColors.primaryStart.withValues(alpha: 0.2)
+                              : cs.outline.withValues(alpha: 0.05),
                         ),
                       ),
                       child: Row(
@@ -3053,8 +2919,8 @@ class _ExpenseSplitSheetState extends State<_ExpenseSplitSheet>
                           CircleAvatar(
                             radius: 18,
                             backgroundColor: isPayer
-                                ? AppColors.primaryStart.withOpacity(0.18)
-                                : AppColors.primaryEnd.withOpacity(0.12),
+                                ? AppColors.primaryStart.withValues(alpha: 0.18)
+                                : AppColors.primaryEnd.withValues(alpha: 0.12),
                             child: Text(
                               member.name[0].toUpperCase(),
                               style: TextStyle(
@@ -3091,7 +2957,7 @@ class _ExpenseSplitSheetState extends State<_ExpenseSplitSheet>
                                         ),
                                         decoration: BoxDecoration(
                                           color: AppColors.primaryStart
-                                              .withOpacity(0.15),
+                                              .withValues(alpha: 0.15),
                                           borderRadius: BorderRadius.circular(
                                             6,
                                           ),
@@ -3117,7 +2983,7 @@ class _ExpenseSplitSheetState extends State<_ExpenseSplitSheet>
                                   style: TextStyle(
                                     fontFamily: 'Outfit',
                                     fontSize: 12,
-                                    color: cs.onSurface.withOpacity(0.5),
+                                    color: cs.onSurface.withValues(alpha: 0.5),
                                   ),
                                 ),
                               ],
@@ -3130,7 +2996,9 @@ class _ExpenseSplitSheetState extends State<_ExpenseSplitSheet>
                                 vertical: 4,
                               ),
                               decoration: BoxDecoration(
-                                color: AppColors.success.withOpacity(0.12),
+                                color: AppColors.success.withValues(
+                                  alpha: 0.12,
+                                ),
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Row(
