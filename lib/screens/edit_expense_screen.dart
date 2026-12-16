@@ -96,6 +96,7 @@ class _EditExpenseScreenState extends State<EditExpenseScreen> {
         amount: double.parse(_amountCtrl.text.trim()),
         category: _category,
         date: _date,
+        hasTime: widget.expense.hasTime,
         notes: _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
         clearCustomCategory: _category != ExpenseCategory.other,
         reviewStatus: ExpenseReviewStatus.confirmed,

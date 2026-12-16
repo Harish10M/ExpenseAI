@@ -1,3 +1,4 @@
+import 'home_privacy.dart';
 import '../models/category.dart';
 import '../utils/motion.dart';
 import '../screens/groups_screen.dart';
@@ -51,7 +52,7 @@ Future<void> showQuickExpenseEntry(
 }
 
 /// Shared chrome reserves the dock's complete height and clips every tab viewport.
-class AppTabFrame extends StatelessWidget {
+class AppTabFrame extends StatefulWidget {
   const AppTabFrame({
     super.key,
     required this.body,
@@ -63,6 +64,12 @@ class AppTabFrame extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onTab;
   final VoidCallback onAdd;
+  @override
+  State<AppTabFrame> createState() => _AppTabFrameState();
+}
+
+class _AppTabFrameState extends State<AppTabFrame> {
+  bool hidden = false;
   @override
   Widget build(BuildContext context) {
     final frame = Scaffold(
@@ -93,6 +100,16 @@ class AppTabFrame extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (widget.currentIndex == 0)
+                    IconButton(
+                      tooltip: hidden ? 'Show amounts' : 'Hide amounts',
+                      icon: Icon(
+                        hidden
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                      ),
+                      onPressed: () => setState(() => hidden = !hidden),
+                    ),
                   IconButton(
                     tooltip: 'Shared expenses',
                     onPressed: () => Navigator.push(
@@ -113,15 +130,18 @@ class AppTabFrame extends StatelessWidget {
               ),
             ),
             Expanded(
-              child: ClipRect(key: const ValueKey('tab-viewport'), child: body),
+              child: ClipRect(
+                key: const ValueKey('tab-viewport'),
+                child: HomePrivacy(hidden: hidden, child: widget.body),
+              ),
             ),
           ],
         ),
       ),
       bottomNavigationBar: BottomNav(
-        currentIndex: currentIndex,
-        onTap: onTab,
-        onAddTap: onAdd,
+        currentIndex: widget.currentIndex,
+        onTap: widget.onTab,
+        onAddTap: widget.onAdd,
       ),
     );
     // The foreground route owns its keyboard. Keep the dock and the tab

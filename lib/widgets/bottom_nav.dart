@@ -153,7 +153,7 @@ class BottomNav extends StatelessWidget {
           child: InkWell(
             borderRadius: radius,
             onTap: () {
-              HapticFeedback.selectionClick();
+              if (!selected) HapticFeedback.selectionClick();
               onPressed();
             },
             child: ConstrainedBox(

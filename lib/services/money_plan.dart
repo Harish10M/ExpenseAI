@@ -70,6 +70,50 @@ class MoneyPlan {
   int payday = 1;
   int limit = 0;
   int reserve = 0;
+  // Assignments are local plans, never recorded contributions.
+  String? _assignmentCycle;
+  final _assigned = <String, int>{};
+  String cycleKey(DateTime date) =>
+      '$payday/${cycleStart(date).toIso8601String()}';
+  DateTime cycleStart(DateTime date) {
+    final start = monthDay(date.year, date.month, payday);
+    return start.isAfter(date)
+        ? monthDay(date.year, date.month - 1, payday)
+        : start;
+  }
+
+  Map<String, int> assignments(DateTime date, Set<String> active) {
+    if (_assignmentCycle != cycleKey(date)) return {};
+    return {
+      for (final e in _assigned.entries)
+        if (active.contains(e.key)) e.key: e.value,
+    };
+  }
+
+  void assign(DateTime date, Set<String> active, String goal, int amount) {
+    if (amount < 0 || !active.contains(goal)) throw StateError('Invalid goal');
+    final next = assignments(date, active);
+    if (amount == 0) {
+      next.remove(goal);
+    } else {
+      next[goal] = amount;
+    }
+    if (next.values.fold<int>(0, (a, b) => a + b) > reserve)
+      throw StateError('Reserve exceeded');
+    _assigned
+      ..clear()
+      ..addAll(next);
+    _assignmentCycle = cycleKey(date);
+  }
+
+  void resetAssignments() {
+    _assigned.clear();
+    _assignmentCycle = null;
+  }
+
+  int assignedFor(DateTime now) => _assignmentCycle == cycleKey(now)
+      ? _assigned.values.fold<int>(0, (a, b) => a + b)
+      : 0;
   final rules = <String, String>{};
   final bills = <Bill>[];
   final dismissed = <String>{};
@@ -78,6 +122,10 @@ class MoneyPlan {
     payday = data['payday'] ?? 1;
     limit = data['limit'] ?? 0;
     reserve = data['reserve'] ?? 0;
+    _assignmentCycle = data['assignmentCycle'];
+    _assigned.addAll(
+      Map<String, int>.from(data['goalAssignments'] ?? const {}),
+    );
     rules.addAll(Map<String, String>.from(data['rules'] ?? const {}));
     bills.addAll(
       (data['bills'] as List? ?? const []).map((m) => Bill.fromJson(m)),
@@ -88,6 +136,8 @@ class MoneyPlan {
     'payday': payday,
     'limit': limit,
     'reserve': reserve,
+    'assignmentCycle': _assignmentCycle,
+    'goalAssignments': _assigned,
     'rules': rules,
     'bills': bills.map((b) => b.toJson()).toList(),
     'dismissed': dismissed.toList(),
@@ -137,9 +187,7 @@ class MoneyPlan {
 
   PlanPeriod period(DateTime date, List<Expense> rows, int monthlyBudget) {
     final today = dayOnly(date);
-    var start = monthDay(today.year, today.month, payday);
-    if (start.isAfter(today))
-      start = monthDay(today.year, today.month - 1, payday);
+    final start = cycleStart(today);
     final end = monthDay(start.year, start.month + 1, payday);
     final expenses = rows
         .where(
@@ -170,7 +218,13 @@ class MoneyPlan {
             .toList();
         final paid = !skipped && candidates.length == 1;
         if (paid) matches.add(candidates.single.id);
-        entries.add((bill: bill, due: due, paid: paid, skipped: skipped));
+        entries.add((
+          bill: bill,
+          due: due,
+          paid: paid,
+          skipped: skipped,
+          matchedId: paid ? candidates.single.id : null,
+        ));
       }
     }
     entries.sort((a, b) => a.due.compareTo(b.due));
@@ -186,7 +240,13 @@ class MoneyPlan {
   }
 }
 
-typedef BillEntry = ({Bill bill, DateTime due, bool paid, bool skipped});
+typedef BillEntry = ({
+  Bill bill,
+  DateTime due,
+  bool paid,
+  bool skipped,
+  String? matchedId,
+});
 
 class PlanPeriod {
   final DateTime start, end;
@@ -208,7 +268,21 @@ class PlanPeriod {
   int get spendable => budget - spent - pending;
   int get dailyFull => spendable > 0 ? spendable ~/ days : 0;
   DateTime get lastDay => DateTime(end.year, end.month, end.day - 1);
-  int get daily => left > 0 ? left ~/ days : 0;
+  int dailyAfter(int purchase) =>
+      left > purchase ? (left - purchase) ~/ days : 0;
+  int get daily => dailyAfter(0);
+
+  // Project only variable expenses. Paid bills already count in spent and
+  // upcoming bills in pending. The reserve is part of the projected savings.
+  int? get forecast {
+    final elapsed = daysBetween(start, end) - days + 1;
+    if (budget <= 0 || elapsed < 3 || days < 1) return null;
+    final paid = bills
+        .where((r) => r.paid)
+        .fold<int>(0, (s, r) => s + r.bill.paise);
+    final variable = (spent - paid).clamp(0, spent);
+    return spendable - (variable * (days - 1) / elapsed).round();
+  }
 }
 
 class Recap {

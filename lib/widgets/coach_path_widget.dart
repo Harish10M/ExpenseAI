@@ -236,8 +236,8 @@ class _CoachPathWidgetState extends State<CoachPathWidget> with TickerProviderSt
             borderRadius: BorderRadius.circular(24),
             border: Border.all(
               color: isDark 
-                  ? AppColors.surfaceBorder.withOpacity(0.3) 
-                  : AppColors.lightBorder.withOpacity(0.5),
+                  ? AppColors.surfaceBorder.withAlpha(77) 
+                  : AppColors.lightBorder.withAlpha(128),
             ),
           ),
           child: Column(
@@ -286,7 +286,7 @@ class _CoachPathWidgetState extends State<CoachPathWidget> with TickerProviderSt
                               value: val,
                               strokeWidth: 4.5,
                               backgroundColor: isDark 
-                                  ? Colors.white.withOpacity(0.08) 
+                                  ? Colors.white.withAlpha(20) 
                                   : Colors.grey[200]!,
                               valueColor: const AlwaysStoppedAnimation<Color>(AppColors.success),
                               strokeCap: StrokeCap.round,
@@ -417,8 +417,8 @@ class _CoachPathWidgetState extends State<CoachPathWidget> with TickerProviderSt
                     show: true,
                     gradient: LinearGradient(
                       colors: [
-                        AppColors.primaryStart.withOpacity(0.2),
-                        AppColors.primaryEnd.withOpacity(0.0),
+                        AppColors.primaryStart.withAlpha(51),
+                        AppColors.primaryEnd.withAlpha(0),
                       ],
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
@@ -517,9 +517,9 @@ class _CoachPathWidgetState extends State<CoachPathWidget> with TickerProviderSt
         if (state == 'completed') {
           opacity = 0.70;
           progressVal = 1.0;
-          cardBg = isDark ? AppColors.surfaceHigh.withOpacity(0.4) : Colors.grey[50]!;
+          cardBg = isDark ? AppColors.surfaceHigh.withAlpha(102) : Colors.grey[50]!;
           cardBorder = Border.all(
-            color: isDark ? Colors.white.withOpacity(0.05) : Colors.grey[200]!,
+            color: isDark ? Colors.white.withAlpha(13) : Colors.grey[200]!,
             width: 0.8,
           );
           statusIndicator = const Icon(
@@ -537,7 +537,7 @@ class _CoachPathWidgetState extends State<CoachPathWidget> with TickerProviderSt
           statusIndicator = Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             decoration: BoxDecoration(
-              color: AppColors.primaryStart.withOpacity(0.12),
+              color: AppColors.primaryStart.withAlpha(31),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Text(
@@ -555,7 +555,7 @@ class _CoachPathWidgetState extends State<CoachPathWidget> with TickerProviderSt
           progressVal = 0.0;
           cardBg = isDark ? Colors.transparent : Colors.transparent;
           cardBorder = Border.all(
-            color: isDark ? AppColors.surfaceBorder.withOpacity(0.2) : AppColors.lightBorder.withOpacity(0.4),
+            color: isDark ? AppColors.surfaceBorder.withAlpha(51) : AppColors.lightBorder.withAlpha(102),
             style: BorderStyle.solid,
             width: 0.8,
           );
@@ -640,11 +640,11 @@ class _CoachPathWidgetState extends State<CoachPathWidget> with TickerProviderSt
                           child: LinearProgressIndicator(
                             value: progressVal,
                             backgroundColor: isDark 
-                                ? Colors.white.withOpacity(0.05) 
+                                ? Colors.white.withAlpha(13) 
                                 : Colors.grey[100]!,
                             valueColor: AlwaysStoppedAnimation<Color>(
                               state == 'completed'
-                                  ? AppColors.success.withOpacity(0.8)
+                                  ? AppColors.success.withAlpha(204)
                                   : AppColors.primaryStart,
                             ),
                           ),
@@ -677,10 +677,10 @@ class _CoachPathWidgetState extends State<CoachPathWidget> with TickerProviderSt
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
             decoration: BoxDecoration(
-              color: isDark ? AppColors.surfaceCard.withOpacity(0.95) : Colors.white.withOpacity(0.95),
+              color: isDark ? AppColors.surfaceCard.withAlpha(242) : Colors.white.withAlpha(242),
               borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
               border: Border.all(
-                color: isDark ? AppColors.surfaceBorder.withOpacity(0.3) : AppColors.lightBorder.withOpacity(0.5),
+                color: isDark ? AppColors.surfaceBorder.withAlpha(77) : AppColors.lightBorder.withAlpha(128),
               ),
             ),
             child: Column(
@@ -791,10 +791,10 @@ class _CoachPathWidgetState extends State<CoachPathWidget> with TickerProviderSt
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
                   decoration: BoxDecoration(
-                    color: isDark ? AppColors.surfaceCard.withOpacity(0.92) : Colors.white.withOpacity(0.92),
+                    color: isDark ? AppColors.surfaceCard.withAlpha(235) : Colors.white.withAlpha(235),
                     borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
                     border: Border.all(
-                      color: isDark ? AppColors.surfaceBorder.withOpacity(0.2) : AppColors.lightBorder.withOpacity(0.4),
+                      color: isDark ? AppColors.surfaceBorder.withAlpha(51) : AppColors.lightBorder.withAlpha(102),
                     ),
                   ),
                   child: Column(
@@ -840,7 +840,7 @@ class _CoachPathWidgetState extends State<CoachPathWidget> with TickerProviderSt
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 12),
                             decoration: BoxDecoration(
-                              color: isDark ? Colors.white.withOpacity(0.05) : Colors.black.withOpacity(0.03),
+                              color: isDark ? Colors.white.withAlpha(13) : Colors.black.withAlpha(8),
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(
                                 color: isDark ? Colors.white12 : Colors.black12,
@@ -960,10 +960,10 @@ class _CoachPathWidgetState extends State<CoachPathWidget> with TickerProviderSt
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
                   decoration: BoxDecoration(
-                    color: isDark ? AppColors.surfaceCard.withOpacity(0.92) : Colors.white.withOpacity(0.92),
+                    color: isDark ? AppColors.surfaceCard.withAlpha(235) : Colors.white.withAlpha(235),
                     borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
                     border: Border.all(
-                      color: isDark ? AppColors.surfaceBorder.withOpacity(0.2) : AppColors.lightBorder.withOpacity(0.4),
+                      color: isDark ? AppColors.surfaceBorder.withAlpha(51) : AppColors.lightBorder.withAlpha(102),
                     ),
                   ),
                   child: Column(

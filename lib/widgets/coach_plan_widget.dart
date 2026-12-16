@@ -53,9 +53,9 @@ class CoachPlanWidget extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: confidenceColor.withOpacity(0.1),
+                color: confidenceColor.withAlpha(26),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: confidenceColor.withOpacity(0.3), width: 0.8),
+                border: Border.all(color: confidenceColor.withAlpha(77), width: 0.8),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -86,7 +86,7 @@ class CoachPlanWidget extends StatelessWidget {
             color: isDark ? AppColors.surfaceCard : Colors.white,
             borderRadius: BorderRadius.circular(24),
             border: Border.all(
-              color: isDark ? AppColors.surfaceBorder.withOpacity(0.3) : AppColors.lightBorder.withOpacity(0.5),
+              color: isDark ? AppColors.surfaceBorder.withAlpha(77) : AppColors.lightBorder.withAlpha(128),
             ),
           ),
           child: Column(
@@ -140,7 +140,7 @@ class CoachPlanWidget extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: AppColors.primaryStart.withOpacity(0.1),
+                      color: AppColors.primaryStart.withAlpha(26),
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(
@@ -173,10 +173,10 @@ class CoachPlanWidget extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
-              color: AppColors.warning.withOpacity(0.08),
+              color: AppColors.warning.withAlpha(20),
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: AppColors.warning.withOpacity(0.2),
+                color: AppColors.warning.withAlpha(51),
                 width: 0.8,
               ),
             ),
@@ -239,14 +239,14 @@ class CoachPlanWidget extends StatelessWidget {
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(
                     color: isProrated
-                        ? AppColors.primaryStart.withOpacity(0.3)
-                        : (isDark ? AppColors.surfaceBorder.withOpacity(0.2) : AppColors.lightBorder.withOpacity(0.4)),
+                        ? AppColors.primaryStart.withAlpha(77)
+                        : (isDark ? AppColors.surfaceBorder.withAlpha(51) : AppColors.lightBorder.withAlpha(102)),
                     width: isProrated ? 1.2 : 0.8,
                   ),
                   boxShadow: isProrated
                       ? [
                           BoxShadow(
-                            color: AppColors.primaryStart.withOpacity(0.06),
+                            color: AppColors.primaryStart.withAlpha(15),
                             blurRadius: 10,
                             spreadRadius: 1,
                           )
@@ -274,7 +274,7 @@ class CoachPlanWidget extends StatelessWidget {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
-                              color: AppColors.primaryStart.withOpacity(0.12),
+                              color: AppColors.primaryStart.withAlpha(31),
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: Text(

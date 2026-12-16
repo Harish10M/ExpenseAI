@@ -38,15 +38,15 @@ class CoachNudgesWidget extends StatelessWidget {
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 colors: [
-                  AppColors.primaryStart.withOpacity(0.08),
-                  AppColors.primaryEnd.withOpacity(0.08),
+                  AppColors.primaryStart.withAlpha(20),
+                  AppColors.primaryEnd.withAlpha(20),
                 ],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
               borderRadius: BorderRadius.circular(18),
               border: Border.all(
-                color: AppColors.primaryStart.withOpacity(0.15),
+                color: AppColors.primaryStart.withAlpha(38),
                 width: 0.8,
               ),
             ),
@@ -63,7 +63,7 @@ class CoachNudgesWidget extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
-                      color: isDark ? Colors.white.withOpacity(0.9) : AppColors.lightText,
+                      color: isDark ? Colors.white.withAlpha(230) : AppColors.lightText,
                       height: 1.4,
                     ),
                   ),
@@ -107,7 +107,7 @@ class CoachNudgesWidget extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: isDark ? Colors.white.withOpacity(0.9) : AppColors.lightText,
+                      color: isDark ? Colors.white.withAlpha(230) : AppColors.lightText,
                       height: 1.4,
                     ),
                   ),
@@ -147,7 +147,7 @@ class CoachNudgesWidget extends StatelessWidget {
               color: isDark ? AppColors.surfaceCard : Colors.white,
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
-                color: isDark ? AppColors.surfaceBorder.withOpacity(0.2) : AppColors.lightBorder.withOpacity(0.4),
+                color: isDark ? AppColors.surfaceBorder.withAlpha(51) : AppColors.lightBorder.withAlpha(102),
               ),
             ),
             child: Row(
@@ -156,7 +156,7 @@ class CoachNudgesWidget extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: iconColor.withOpacity(0.1),
+                    color: iconColor.withAlpha(26),
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: Icon(
@@ -175,7 +175,7 @@ class CoachNudgesWidget extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          color: isDark ? Colors.white.withOpacity(0.9) : AppColors.lightText,
+                          color: isDark ? Colors.white.withAlpha(230) : AppColors.lightText,
                           height: 1.4,
                         ),
                       ),

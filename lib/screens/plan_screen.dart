@@ -11,6 +11,7 @@ import '../models/category.dart';
 import '../widgets/money_form.dart';
 import '../utils/transitions.dart';
 import 'transactions_screen.dart';
+import 'edit_expense_screen.dart';
 
 enum PlanSection { bills, recap, rules }
 
@@ -251,6 +252,28 @@ class _PlanState extends State<PlanScreen> {
               Text(
                 '${format.format(period.start)} – ${format.format(last)} · ${period.days} days left',
               ),
+              if (plan.bills.isNotEmpty)
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.calendar_month_outlined),
+                  label: const Text('Subscription calendar'),
+                  onPressed: () {
+                    final next = plan.period(
+                      period.end,
+                      data.expenses,
+                      (budgets.totalMonthlyBudget * 100).round(),
+                    );
+                    showModalBottomSheet<void>(
+                      context: context,
+                      isScrollControlled: true,
+                      useSafeArea: true,
+                      builder: (_) => _BillCalendar(
+                        [...period.bills, ...next.bills],
+                        dayOnly(now),
+                        next.lastDay,
+                      ),
+                    );
+                  },
+                ),
               heading('Bills this cycle'),
               if (period.pending > 0)
                 Text('${money(period.pending)} set aside in your daily budget'),
@@ -273,6 +296,19 @@ class _PlanState extends State<PlanScreen> {
                   trailing: PopupMenuButton<String>(
                     onSelected: (action) async {
                       final i = plan.bills.indexOf(row.bill);
+                      if (action == 'payment') {
+                        final payment = data.expenses
+                            .where((e) => e.id == row.matchedId)
+                            .firstOrNull;
+                        if (payment != null)
+                          Navigator.push(
+                            context,
+                            sharedAxisRoute(
+                              EditExpenseScreen(expense: payment),
+                            ),
+                          );
+                        return;
+                      }
                       if (action == 'edit') {
                         await editBill(plan, old: row.bill);
                         return;
@@ -293,6 +329,11 @@ class _PlanState extends State<PlanScreen> {
                       }
                     },
                     itemBuilder: (_) => [
+                      if (row.matchedId != null)
+                        const PopupMenuItem(
+                          value: 'payment',
+                          child: Text('View matched payment'),
+                        ),
                       const PopupMenuItem(
                         value: 'edit',
                         child: Text('Edit bill'),
@@ -348,13 +389,19 @@ class _PlanState extends State<PlanScreen> {
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text('${money(recap.current)} this week'),
-                subtitle: Text(
-                  '${money(recap.previous)} on the same weekdays last week',
-                ),
+                subtitle: incomplete || recap.previous == 0
+                    ? null
+                    : Text(
+                        '${money(recap.previous)} on the same weekdays last week',
+                      ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => activity(recap.start, recap.end),
               ),
               if (!incomplete && recap.previous > 0) ...[
+                if (changes.isNotEmpty)
+                  Text(
+                    'Biggest change · ${changes.first.key.label} is ${money(changes.first.value.abs())} ${changes.first.value > 0 ? 'higher' : 'lower'} than last week.',
+                  ),
                 for (final change in changes.take(3))
                   ListTile(
                     contentPadding: EdgeInsets.zero,
@@ -394,6 +441,150 @@ class _PlanState extends State<PlanScreen> {
                 padding: EdgeInsets.only(top: 16),
                 child: Text('Saved for this account on this device.'),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BillCalendar extends StatefulWidget {
+  const _BillCalendar(this.entries, this.today, this.end);
+  final List<BillEntry> entries;
+  final DateTime today, end;
+  @override
+  State<_BillCalendar> createState() => _BillCalendarState();
+}
+
+class _BillCalendarState extends State<_BillCalendar> {
+  late DateTime month = DateTime(widget.today.year, widget.today.month);
+  DateTime? selected;
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final rows = widget.entries
+        .where(
+          (r) =>
+              !r.paid &&
+              !r.skipped &&
+              !r.due.isBefore(widget.today) &&
+              r.due.year == month.year &&
+              r.due.month == month.month,
+        )
+        .toList();
+    final dates = rows.map((r) => r.due.day).toSet();
+    final length = DateTime(month.year, month.month + 1, 0).day;
+    void step(int n) => setState(() {
+      month = DateTime(month.year, month.month + n);
+      selected = null;
+    });
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Subscription calendar',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Done'),
+                ),
+              ],
+            ),
+            Text('Upcoming through ${DateFormat('d MMM').format(widget.end)}'),
+            Row(
+              children: [
+                IconButton(
+                  tooltip: 'Previous month',
+                  onPressed: month.isAfter(widget.today)
+                      ? () => step(-1)
+                      : null,
+                  icon: const Icon(Icons.chevron_left),
+                ),
+                Expanded(
+                  child: Text(
+                    DateFormat('MMMM yyyy').format(month),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Next month',
+                  onPressed:
+                      DateTime(month.year, month.month + 1).isAfter(widget.end)
+                      ? null
+                      : () => step(1),
+                  icon: const Icon(Icons.chevron_right),
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                for (final day in ['M', 'T', 'W', 'T', 'F', 'S', 'S'])
+                  Expanded(child: Center(child: Text(day))),
+              ],
+            ),
+            GridView.count(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              crossAxisCount: 7,
+              mainAxisExtent: 48,
+              children: [
+                for (int i = 1; i < month.weekday; i++) const SizedBox.shrink(),
+                for (int i = 1; i <= length; i++)
+                  if (dates.contains(i))
+                    Semantics(
+                      label: 'Payment due',
+                      selected: selected?.day == i,
+                      child: Material(
+                        shape: const CircleBorder(),
+                        color: selected?.day == i
+                            ? colors.primary
+                            : colors.primaryContainer,
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: () => setState(
+                            () => selected = selected?.day == i
+                                ? null
+                                : DateTime(month.year, month.month, i),
+                          ),
+                          child: Center(
+                            child: Text(
+                              '$i',
+                              style: TextStyle(
+                                color: selected?.day == i
+                                    ? colors.onPrimary
+                                    : colors.onPrimaryContainer,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    Center(
+                      child: Text(
+                        '$i',
+                        style: TextStyle(color: colors.onSurfaceVariant),
+                      ),
+                    ),
+              ],
+            ),
+            if (rows.isEmpty) const Text('No upcoming payments this month.'),
+            for (final r in rows)
+              if (selected == null || selected == r.due)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(r.bill.name),
+                  subtitle: Text(DateFormat('EEE, d MMM').format(r.due)),
+                  trailing: Text(money(r.bill.paise)),
+                ),
           ],
         ),
       ),

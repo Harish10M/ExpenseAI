@@ -175,7 +175,7 @@ class _PinBiometricLockUIState extends State<_PinBiometricLockUI>
                 borderRadius: BorderRadius.circular(22),
                 boxShadow: [
                   BoxShadow(
-                    color: AppColors.primaryStart.withOpacity(0.3),
+                    color: AppColors.primaryStart.withAlpha(77),
                     blurRadius: 15,
                     offset: const Offset(0, 5),
                   ),
@@ -201,7 +201,7 @@ class _PinBiometricLockUIState extends State<_PinBiometricLockUI>
             Text(
               'Enter your PIN to continue',
               style: TextStyle(
-                color: cs.onSurface.withOpacity(0.5),
+                color: cs.onSurface.withAlpha(128),
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
               ),
@@ -232,11 +232,11 @@ class _PinBiometricLockUIState extends State<_PinBiometricLockUI>
                           ? AppColors.accent
                           : i < _pin.length
                           ? AppColors.primaryStart
-                          : AppColors.primaryStart.withOpacity(0.18),
+                          : AppColors.primaryStart.withAlpha(46),
                       boxShadow: i < _pin.length && !_error
                           ? [
                               BoxShadow(
-                                color: AppColors.primaryStart.withOpacity(0.4),
+                                color: AppColors.primaryStart.withAlpha(102),
                                 blurRadius: 6,
                                 spreadRadius: 1,
                               ),
@@ -381,9 +381,9 @@ class _KeypadButtonState extends State<_KeypadButton> {
         child: Container(
           height: 64,
           decoration: BoxDecoration(
-            color: cs.onSurface.withOpacity(isDark ? 0.08 : 0.05),
+            color: cs.onSurface.withAlpha(isDark ? 20 : 13),
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: cs.outline.withOpacity(0.05)),
+            border: Border.all(color: cs.outline.withAlpha(13)),
           ),
           child: Center(child: widget.child),
         ),
@@ -495,7 +495,7 @@ class _PinSetupScreenState extends State<PinSetupScreen>
         leading: IconButton(
           icon: Icon(
             Icons.arrow_back_ios_new_rounded,
-            color: cs.onSurface.withOpacity(0.6),
+            color: cs.onSurface.withAlpha(153),
             size: 20,
           ),
           onPressed: () => Navigator.pop(context),
@@ -529,7 +529,7 @@ class _PinSetupScreenState extends State<PinSetupScreen>
                   ? 'Enter the same PIN again'
                   : 'Choose a 4-digit PIN',
               style: TextStyle(
-                color: cs.onSurface.withOpacity(0.5),
+                color: cs.onSurface.withAlpha(128),
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
               ),
@@ -558,11 +558,11 @@ class _PinSetupScreenState extends State<PinSetupScreen>
                           ? AppColors.accent
                           : i < _pin.length
                           ? AppColors.primaryStart
-                          : AppColors.primaryStart.withOpacity(0.18),
+                          : AppColors.primaryStart.withAlpha(46),
                       boxShadow: i < _pin.length && !_error
                           ? [
                               BoxShadow(
-                                color: AppColors.primaryStart.withOpacity(0.4),
+                                color: AppColors.primaryStart.withAlpha(102),
                                 blurRadius: 6,
                                 spreadRadius: 1,
                               ),

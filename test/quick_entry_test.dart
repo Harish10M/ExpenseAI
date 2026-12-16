@@ -14,8 +14,10 @@ import '../integration_test/design_reference_test.dart' show ReferenceExpenses;
 class RecordingExpenses extends ReferenceExpenses {
   Expense? saved;
   bool fail = false;
+  int attempts = 0;
+  Duration latency = Duration.zero;
   @override
-  Future<void> addExpense({
+  Future<Expense> addExpense({
     required String title,
     required double amount,
     required ExpenseCategory category,
@@ -26,6 +28,8 @@ class RecordingExpenses extends ReferenceExpenses {
     ExpenseSource source = ExpenseSource.manual,
     ExpenseReviewStatus reviewStatus = ExpenseReviewStatus.confirmed,
   }) async {
+    attempts++;
+    if (latency != Duration.zero) await Future<void>.delayed(latency);
     if (fail) throw StateError('test failure');
     saved = Expense(
       id: 'saved',
@@ -37,6 +41,7 @@ class RecordingExpenses extends ReferenceExpenses {
       merchant: merchant,
       source: source,
     );
+    return saved!;
   }
 }
 
@@ -62,6 +67,50 @@ Future<void> openEntry(WidgetTester tester, RecordingExpenses data) async {
 }
 
 void main() {
+  testWidgets('compact Add keeps 48px targets and rejects duplicate submits', (
+    t,
+  ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 700);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final data = RecordingExpenses()
+      ..latency = const Duration(milliseconds: 450);
+    await openEntry(t, data);
+    await expectLater(t, meetsGuideline(androidTapTargetGuideline));
+    await t.enterText(find.byKey(const ValueKey('entry-amount')), '70');
+    await t.tap(find.text('Save expense'));
+    await t.tap(find.text('Save expense'));
+    await t.pump(const Duration(milliseconds: 175));
+    await t.pump();
+    expect(find.text('Saving…'), findsOneWidget);
+    expect(data.attempts, 1);
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pumpAndSettle();
+    expect(find.text('Split'), findsOneWidget);
+    expect(data.saved?.amount, 70);
+  });
+  testWidgets('invalid paste cannot submit the amount it replaced', (t) async {
+    final data = RecordingExpenses();
+    await openEntry(t, data);
+    final field = find.byKey(const ValueKey('entry-amount'));
+    await t.enterText(field, '12');
+    await t.enterText(field, '1,23,4');
+    await t.tap(find.text('Save expense'));
+    await t.pumpAndSettle();
+    expect(data.attempts, 0);
+    expect(find.textContaining('Check the amount'), findsOneWidget);
+  });
+  testWidgets('grouped paste replaces the old amount', (tester) async {
+    final data = RecordingExpenses();
+    await openEntry(tester, data);
+    final field = find.byKey(const ValueKey('entry-amount'));
+    await tester.enterText(field, '12');
+    await tester.enterText(field, '1,23,456.78');
+    await tester.tap(find.text('Save expense'));
+    await tester.pumpAndSettle();
+    expect(data.saved?.amount, 123456.78);
+  });
   test(
     'matching is conservative and Uncategorized persists separately from Other',
     () {

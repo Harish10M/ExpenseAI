@@ -26,10 +26,10 @@ class TaxScreen extends StatelessWidget {
             decoration: BoxDecoration(
               color: cs.surface,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: cs.outline.withOpacity(0.4)),
+              border: Border.all(color: cs.outline.withAlpha(102)),
             ),
             child: Icon(Icons.arrow_back_ios_new_rounded,
-                color: cs.onSurface.withOpacity(0.6), size: 14),
+                color: cs.onSurface.withAlpha(153), size: 14),
           ),
           onPressed: () => Navigator.pop(context),
         ),
@@ -125,7 +125,7 @@ class TaxScreen extends StatelessWidget {
       padding: const EdgeInsets.only(left: 2, bottom: 10, top: 4),
       child: Text(title.toUpperCase(),
           style: TextStyle(
-              color: cs.onSurface.withOpacity(0.4),
+              color: cs.onSurface.withAlpha(102),
               fontSize: 11,
               fontWeight: FontWeight.w700,
               letterSpacing: 1.2)),
@@ -160,7 +160,7 @@ class _FYSelector extends StatelessWidget {
         const SizedBox(width: 6),
         Text('Financial Year: ',
             style: TextStyle(
-                color: cs.onSurface.withOpacity(0.6), fontSize: 13)),
+                color: cs.onSurface.withAlpha(153), fontSize: 13)),
         DropdownButton<String>(
           value: provider.selectedYear,
           dropdownColor: cs.surface,
@@ -244,7 +244,6 @@ class _ProgressCardState extends State<_ProgressCard>
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final limit = TaxSaving.section80CLimit;
     final pct = (widget.progress * 100).toInt();
 
@@ -283,7 +282,7 @@ class _ProgressCardState extends State<_ProgressCard>
               child: LinearProgressIndicator(
                 value: _anim.value,
                 minHeight: 10,
-                backgroundColor: Colors.white.withOpacity(0.3),
+                backgroundColor: Colors.white.withAlpha(77),
                 valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
               ),
             ),
@@ -299,7 +298,7 @@ class _ProgressCardState extends State<_ProgressCard>
                   padding: const EdgeInsets.symmetric(
                       horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.2),
+                    color: Colors.white.withAlpha(51),
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
@@ -345,7 +344,7 @@ class _BreakdownRow extends StatelessWidget {
       decoration: BoxDecoration(
         color: cs.surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: cs.outline.withOpacity(0.15)),
+        border: Border.all(color: cs.outline.withAlpha(38)),
       ),
       child: Row(
         children: [
@@ -353,7 +352,7 @@ class _BreakdownRow extends StatelessWidget {
             width: 36,
             height: 36,
             decoration: BoxDecoration(
-              color: AppColors.primaryStart.withOpacity(0.1),
+              color: AppColors.primaryStart.withAlpha(26),
               borderRadius: BorderRadius.circular(9),
             ),
             child: const Icon(Icons.account_balance_wallet_rounded,
@@ -397,10 +396,10 @@ class _SuggestionsCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.primaryStart.withOpacity(0.06),
+        color: AppColors.primaryStart.withAlpha(15),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-            color: AppColors.primaryStart.withOpacity(0.2)),
+            color: AppColors.primaryStart.withAlpha(51)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -426,7 +425,7 @@ class _SuggestionsCard extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
-                        color: AppColors.primaryStart.withOpacity(0.12),
+                        color: AppColors.primaryStart.withAlpha(31),
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(s,
@@ -466,7 +465,7 @@ class _InvestmentTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: cs.surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: cs.outline.withOpacity(0.15)),
+        border: Border.all(color: cs.outline.withAlpha(38)),
       ),
       child: Row(
         children: [
@@ -482,12 +481,12 @@ class _InvestmentTile extends StatelessWidget {
                 Text(
                   DateFormat('d MMM yyyy').format(investment.date),
                   style: TextStyle(
-                      color: cs.onSurface.withOpacity(0.5), fontSize: 12),
+                      color: cs.onSurface.withAlpha(128), fontSize: 12),
                 ),
                 if (investment.note != null)
                   Text(investment.note!,
                       style: TextStyle(
-                          color: cs.onSurface.withOpacity(0.4),
+                          color: cs.onSurface.withAlpha(102),
                           fontSize: 11)),
               ],
             ),
@@ -577,7 +576,7 @@ class _AddInvestmentSheetState extends State<_AddInvestmentSheet> {
                     width: 40,
                     height: 4,
                     decoration: BoxDecoration(
-                        color: cs.outline.withOpacity(0.4),
+                        color: cs.outline.withAlpha(102),
                         borderRadius: BorderRadius.circular(2)))),
             const SizedBox(height: 16),
             Text('Add 80C Investment',
@@ -589,7 +588,7 @@ class _AddInvestmentSheetState extends State<_AddInvestmentSheet> {
 
             Text('Investment type',
                 style: TextStyle(
-                    color: cs.onSurface.withOpacity(0.6),
+                    color: cs.onSurface.withAlpha(153),
                     fontSize: 13,
                     fontWeight: FontWeight.w600)),
             const SizedBox(height: 8),
@@ -606,14 +605,14 @@ class _AddInvestmentSheetState extends State<_AddInvestmentSheet> {
                           decoration: BoxDecoration(
                             color: _selectedType == t
                                 ? AppColors.primaryStart
-                                : cs.onSurface.withOpacity(0.06),
+                                : cs.onSurface.withAlpha(15),
                             borderRadius: BorderRadius.circular(20),
                           ),
                           child: Text(t,
                               style: TextStyle(
                                   color: _selectedType == t
                                       ? Colors.white
-                                      : cs.onSurface.withOpacity(0.7),
+                                      : cs.onSurface.withAlpha(179),
                                   fontSize: 13,
                                   fontWeight: _selectedType == t
                                       ? FontWeight.w600
@@ -626,7 +625,7 @@ class _AddInvestmentSheetState extends State<_AddInvestmentSheet> {
 
             Text('Amount (${widget.currency})',
                 style: TextStyle(
-                    color: cs.onSurface.withOpacity(0.6),
+                    color: cs.onSurface.withAlpha(153),
                     fontSize: 13,
                     fontWeight: FontWeight.w600)),
             const SizedBox(height: 6),
@@ -638,9 +637,9 @@ class _AddInvestmentSheetState extends State<_AddInvestmentSheet> {
               decoration: InputDecoration(
                 hintText: 'e.g. 25000',
                 hintStyle:
-                    TextStyle(color: cs.onSurface.withOpacity(0.3)),
+                    TextStyle(color: cs.onSurface.withAlpha(77)),
                 filled: true,
-                fillColor: cs.onSurface.withOpacity(0.05),
+                fillColor: cs.onSurface.withAlpha(13),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                   borderSide: BorderSide.none,
@@ -653,7 +652,7 @@ class _AddInvestmentSheetState extends State<_AddInvestmentSheet> {
 
             Text('Note (optional)',
                 style: TextStyle(
-                    color: cs.onSurface.withOpacity(0.6),
+                    color: cs.onSurface.withAlpha(153),
                     fontSize: 13,
                     fontWeight: FontWeight.w600)),
             const SizedBox(height: 6),
@@ -663,9 +662,9 @@ class _AddInvestmentSheetState extends State<_AddInvestmentSheet> {
               decoration: InputDecoration(
                 hintText: 'e.g. PPF deposit Apr 2025',
                 hintStyle:
-                    TextStyle(color: cs.onSurface.withOpacity(0.3)),
+                    TextStyle(color: cs.onSurface.withAlpha(77)),
                 filled: true,
-                fillColor: cs.onSurface.withOpacity(0.05),
+                fillColor: cs.onSurface.withAlpha(13),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                   borderSide: BorderSide.none,
@@ -678,7 +677,7 @@ class _AddInvestmentSheetState extends State<_AddInvestmentSheet> {
 
             Text('Date',
                 style: TextStyle(
-                    color: cs.onSurface.withOpacity(0.6),
+                    color: cs.onSurface.withAlpha(153),
                     fontSize: 13,
                     fontWeight: FontWeight.w600)),
             const SizedBox(height: 6),
@@ -696,14 +695,14 @@ class _AddInvestmentSheetState extends State<_AddInvestmentSheet> {
                 padding: const EdgeInsets.symmetric(
                     horizontal: 14, vertical: 12),
                 decoration: BoxDecoration(
-                  color: cs.onSurface.withOpacity(0.05),
+                  color: cs.onSurface.withAlpha(13),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Row(
                   children: [
                     Icon(Icons.calendar_today_rounded,
                         size: 16,
-                        color: cs.onSurface.withOpacity(0.5)),
+                        color: cs.onSurface.withAlpha(128)),
                     const SizedBox(width: 8),
                     Text(DateFormat('d MMMM yyyy').format(_date),
                         style:
@@ -757,7 +756,7 @@ class _EmptyState extends StatelessWidget {
         children: [
           const SizedBox(height: 40),
           Icon(Icons.account_balance_wallet_rounded,
-              size: 48, color: cs.onSurface.withOpacity(0.2)),
+              size: 48, color: cs.onSurface.withAlpha(51)),
           const SizedBox(height: 16),
           Text('No investments logged',
               style: TextStyle(
@@ -768,7 +767,7 @@ class _EmptyState extends StatelessWidget {
           Text('Log your 80C investments to\ntrack your tax savings.',
               textAlign: TextAlign.center,
               style: TextStyle(
-                  color: cs.onSurface.withOpacity(0.5), fontSize: 13)),
+                  color: cs.onSurface.withAlpha(128), fontSize: 13)),
           const SizedBox(height: 20),
           ElevatedButton.icon(
             onPressed: onAdd,

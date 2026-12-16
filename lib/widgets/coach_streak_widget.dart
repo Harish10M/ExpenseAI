@@ -27,28 +27,23 @@ class CoachStreakWidget extends StatelessWidget {
     }
 
     // Define next milestone
-    int nextMilestone = 4;
     double progress = 0.0;
     String milestoneText = 'Next milestone: 4 Weeks';
     String milestoneRewardText = '+200 XP & Bronze Reward';
 
     if (streak < 4) {
-      nextMilestone = 4;
       progress = streak / 4.0;
       milestoneText = '4-Week Milestone';
       milestoneRewardText = '+200 XP Milestone Bonus';
     } else if (streak < 8) {
-      nextMilestone = 8;
       progress = (streak - 4) / 4.0;
       milestoneText = '8-Week Milestone';
       milestoneRewardText = '+500 XP Milestone Bonus';
     } else if (streak < 12) {
-      nextMilestone = 12;
       progress = (streak - 8) / 4.0;
       milestoneText = '12-Week Milestone';
       milestoneRewardText = '+1000 XP & "Consistent Saver" Badge';
     } else {
-      nextMilestone = 12;
       progress = 1.0;
       milestoneText = 'All Milestones Unlocked!';
       milestoneRewardText = 'Grand Saver Status Achieved! 🔥';
@@ -70,7 +65,7 @@ class CoachStreakWidget extends StatelessWidget {
             color: isDark ? AppColors.surfaceCard : Colors.white,
             borderRadius: BorderRadius.circular(24),
             border: Border.all(
-              color: isDark ? AppColors.surfaceBorder.withOpacity(0.2) : AppColors.lightBorder.withOpacity(0.4),
+              color: isDark ? AppColors.surfaceBorder.withAlpha(51) : AppColors.lightBorder.withAlpha(102),
             ),
           ),
           child: Column(
@@ -253,8 +248,8 @@ class CoachStreakWidget extends StatelessWidget {
           height: 38,
           decoration: BoxDecoration(
             color: isUnlocked
-                ? AppColors.accent.withOpacity(0.12)
-                : (isDark ? Colors.black.withOpacity(0.2) : Colors.grey[100]),
+                ? AppColors.accent.withAlpha(31)
+                : (isDark ? Colors.black.withAlpha(51) : Colors.grey[100]),
             shape: BoxShape.circle,
             border: Border.all(
               color: isUnlocked ? AppColors.accent : (isDark ? Colors.grey[800] : Colors.grey[300])!,

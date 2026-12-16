@@ -78,7 +78,7 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
               decoration: BoxDecoration(
                 color: Theme.of(context).colorScheme.surface,
                 borderRadius: BorderRadius.circular(28),
-                border: Border.all(color: Theme.of(context).colorScheme.outline.withOpacity(0.1)),
+                border: Border.all(color: Theme.of(context).colorScheme.outline.withAlpha(26)),
               ),
               child: Column(
                 children: [
@@ -148,9 +148,9 @@ class _SplitBillScreenState extends State<SplitBillScreen> {
               Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  color: AppColors.primaryStart.withOpacity(0.1),
+                  color: AppColors.primaryStart.withAlpha(26),
                   borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: AppColors.primaryStart.withOpacity(0.2)),
+                  border: Border.all(color: AppColors.primaryStart.withAlpha(51)),
                 ),
                 child: Row(
                   children: [
@@ -214,7 +214,7 @@ class _MemberRow extends StatelessWidget {
       child: Row(
         children: [
           CircleAvatar(
-            backgroundColor: isMe ? AppColors.primaryStart : AppColors.primaryEnd.withOpacity(0.2),
+            backgroundColor: isMe ? AppColors.primaryStart : AppColors.primaryEnd.withAlpha(51),
             child: Text(member.name[0], style: TextStyle(color: isMe ? Colors.white : AppColors.primaryEnd)),
           ),
           const SizedBox(width: 16),
@@ -224,7 +224,7 @@ class _MemberRow extends StatelessWidget {
               children: [
                 Text(member.name, style: const TextStyle(fontWeight: FontWeight.bold)),
                 if (member.upiId != null)
-                  Text(member.upiId!, style: TextStyle(fontSize: 10, color: Theme.of(context).colorScheme.onSurface.withOpacity(0.5))),
+                  Text(member.upiId!, style: TextStyle(fontSize: 10, color: Theme.of(context).colorScheme.onSurface.withAlpha(128))),
               ],
             ),
           ),

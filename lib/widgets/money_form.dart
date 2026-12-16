@@ -2,10 +2,19 @@ import 'package:flutter/material.dart';
 import '../utils/formatters.dart';
 
 String money(int paise) => CurrencyFormatter.formatPrecise(paise / 100);
-int? paise(String input) {
-  final text = input.trim();
-  if (!RegExp(r'^\d{1,9}(?:\.\d{1,2})?$').hasMatch(text)) return null;
-  return (double.parse(text) * 100).round();
+int? paise(String input, {bool decimalComma = false}) {
+  var text = input.trim();
+  if (RegExp(
+    r'^(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d{1,2})?$',
+  ).hasMatch(text)) {
+    text = text.replaceAll(',', '');
+  } else if (decimalComma && RegExp(r'^\d+,\d{1,2}$').hasMatch(text)) {
+    text = text.replaceAll(',', '.');
+  }
+  if (!RegExp(r'^\d{1,10}(?:\.\d{0,2})?$').hasMatch(text)) return null;
+  final parts = text.split('.');
+  return int.parse(parts.first) * 100 +
+      (parts.length == 1 ? 0 : int.parse(parts.last.padRight(2, '0')));
 }
 
 Future<List<String>?> moneyForm(

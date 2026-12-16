@@ -1,4 +1,8 @@
 import 'plan_screen.dart';
+import '../services/transaction_sms_service.dart';
+import '../data/expense_repository.dart' show PaymentCapture;
+import 'package:intl/intl.dart';
+import '../widgets/money_form.dart';
 import '../utils/motion.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -290,8 +294,59 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 }
 
-class CaptureScreen extends StatelessWidget {
+class CaptureScreen extends StatefulWidget {
   const CaptureScreen({super.key});
+  @override
+  State<CaptureScreen> createState() => _CaptureState();
+}
+
+class _CaptureState extends State<CaptureScreen> {
+  Future<void> decide(
+    ExpenseProvider provider,
+    PaymentCapture item,
+    bool add,
+  ) async {
+    if (add &&
+        await showDialog<bool>(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                title: const Text('Separate payment?'),
+                content: const Text(
+                  'This adds another expense. Confirm only if it is missing from Activity.',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx, false),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(ctx, true),
+                    child: const Text('Confirm'),
+                  ),
+                ],
+              ),
+            ) !=
+            true)
+      return;
+    if (!mounted) return;
+    try {
+      await provider.decidePayment(item, add);
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not save. Please retry.')),
+        );
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<ExpenseProvider>().checkTracking();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final expenses = context.watch<ExpenseProvider>();
@@ -322,6 +377,113 @@ class CaptureScreen extends StatelessWidget {
             const _Hint(
               'Manage access in Android settings to record payments from bank and UPI notifications.',
             ),
+            _Section('Tracking health', [
+              ListTile(
+                leading: Icon(
+                  expenses.listenerConnected
+                      ? Icons.check_circle_outline
+                      : Icons.info_outline,
+                ),
+                title: Text(
+                  !expenses.hasNotificationPermission
+                      ? 'Notification access is off'
+                      : expenses.listenerConnected
+                      ? 'Android listener connected'
+                      : 'Waiting for Android listener',
+                ),
+                subtitle: Text(
+                  [
+                    expenses.lastCapture,
+                    if (expenses.lastCheck case final time?)
+                      'Last check ${DateFormat('h:mm a').format(time)}',
+                    if (expenses.pendingSyncCount > 0)
+                      '${expenses.pendingSyncCount} changes waiting to sync',
+                    if (expenses.trackingIssue case final issue?) issue,
+                  ].join('\n'),
+                ),
+              ),
+              SwitchListTile.adaptive(
+                title: const Text('SMS fallback'),
+                subtitle: const Text(
+                  'Allow SMS access to check new payment messages on this phone when Kharchu opens and every minute while open. Clear bank debits are added automatically. Uncertain matches wait for review.',
+                ),
+                value: expenses.smsFallback,
+                onChanged: expenses.checking || !expenses.storageReady
+                    ? null
+                    : expenses.setFallback,
+              ),
+              TextButton.icon(
+                onPressed: expenses.checking || !expenses.storageReady
+                    ? null
+                    : () async {
+                        await expenses.checkTracking();
+                        if (!mounted) return;
+                        try {
+                          await expenses.retrySync();
+                        } catch (_) {
+                          if (mounted)
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Sync retry unavailable. Check your connection.',
+                                ),
+                              ),
+                            );
+                        }
+                      },
+                icon: const Icon(Icons.refresh),
+                label: Text(
+                  expenses.checking ? 'Checking…' : 'Check now & retry',
+                ),
+              ),
+            ]),
+            if (expenses.heldPayments.isNotEmpty) ...[
+              const _Hint(
+                'Possible duplicates and uncertain payments are excluded from totals. Only add a payment if it is missing.',
+              ),
+              for (final item in expenses.heldPayments)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${item.expense.title} · ${money(item.expense.grossPaise)}',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        Text(
+                          '${DateFormat('d MMM, h:mm a').format(item.expense.date)} · ${item.expense.source.name}',
+                        ),
+                        for (final e
+                            in expenses.expenses
+                                .where(
+                                  (e) => TransactionMessage.matchesNearby(
+                                    e,
+                                    item.expense,
+                                  ),
+                                )
+                                .take(2))
+                          Text(
+                            'Already recorded · ${e.title} · ${DateFormat(e.hasTime ? 'd MMM, h:mm a' : 'd MMM').format(e.date)}',
+                          ),
+                        Wrap(
+                          children: [
+                            TextButton(
+                              onPressed: () => decide(expenses, item, false),
+                              child: const Text('Dismiss'),
+                            ),
+                            TextButton(
+                              onPressed: () => decide(expenses, item, true),
+                              child: const Text('Add separate payment'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
             _Section('Missed payments', [
               _Row(
                 Icons.sms_outlined,

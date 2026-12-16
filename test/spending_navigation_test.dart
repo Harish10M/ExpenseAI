@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:expense_tracker/widgets/weekly_spending_card.dart';
+import 'package:expense_tracker/services/money_plan.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:expense_tracker/app_theme.dart';
@@ -17,6 +19,14 @@ class _ReviewRecords extends ReferenceExpenses {
   @override
   int get transactionImportSession => 1;
   @override
+  final MoneyPlan plan = MoneyPlan();
+  @override
+  Future<void> changePlan(void Function(MoneyPlan) change) async {
+    change(plan);
+    notifyListeners();
+  }
+
+  @override
   List<Expense> get expensesNeedingReview => expenses
       .where((row) => row.reviewStatus == ExpenseReviewStatus.needsReview)
       .toList();
@@ -28,6 +38,85 @@ class _ReviewRecords extends ReferenceExpenses {
 }
 
 void main() {
+  testWidgets(
+    'compact week has an accessible picker without changing week navigation',
+    (t) async {
+      DateTimeRange? selection;
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 280,
+              child: WeeklySpendingCard(
+                expenses: const [],
+                onRange: (range) => selection = range,
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      await expectLater(t, meetsGuideline(androidTapTargetGuideline));
+      await t.tapAt(t.getCenter(find.text('M')));
+      await t.pumpAndSettle();
+      await t.tap(find.byType(ListTile).first);
+      await t.pumpAndSettle();
+      expect(selection?.start.weekday, DateTime.monday);
+      expect(selection?.end, selection?.start);
+    },
+  );
+  testWidgets(
+    'long press opens payment actions without making a second expense',
+    (t) async {
+      final records = _ReviewRecords();
+      await t.pumpWidget(
+        ChangeNotifierProvider<ExpenseProvider>.value(
+          value: records,
+          child: const MaterialApp(home: TransactionsScreen()),
+        ),
+      );
+      await t.pumpAndSettle();
+      await t.longPress(find.text('Coffee shop'));
+      await t.pumpAndSettle();
+      expect(find.text('Split payment'), findsOneWidget);
+      expect(records.expenses.length, 4);
+    },
+  );
+  testWidgets('review correction and Undo restore category and previous rule', (
+    t,
+  ) async {
+    final records = _ReviewRecords();
+    records.plan.rules['coffee shop'] = 'shopping';
+    records.expenses[0] = records.expenses[0].copyWith(
+      reviewStatus: ExpenseReviewStatus.needsReview,
+    );
+    await t.pumpWidget(
+      ChangeNotifierProvider<ExpenseProvider>.value(
+        value: records,
+        child: const MaterialApp(
+          home: TransactionsScreen(showReviewQueue: true),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Category'));
+    await t.tap(find.text('Category'));
+    await t.pumpAndSettle();
+    await t.tap(find.byType(DropdownButtonFormField<ExpenseCategory>));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Transport').last);
+    await t.pumpAndSettle();
+    await t.tap(find.byType(Switch));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Confirm payment'));
+    await t.pumpAndSettle();
+    expect(records.expenses.first.category, ExpenseCategory.transport);
+    expect(records.plan.rules['coffee shop'], 'transport');
+    await t.tap(find.text('Undo'));
+    await t.pumpAndSettle();
+    expect(records.expensesNeedingReview.single.category, ExpenseCategory.food);
+    expect(records.plan.rules['coffee shop'], 'shopping');
+  });
   final now = DateTime.now();
   final expenses = ReferenceExpenses();
   expenses.expenses.clear();

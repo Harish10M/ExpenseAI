@@ -8,7 +8,7 @@ import 'package:expense_tracker/data/expense_repository.dart';
 import 'package:expense_tracker/models/expense.dart';
 import 'package:expense_tracker/models/category.dart';
 import 'package:expense_tracker/data/local/database_key_store.dart';
-import 'package:expense_tracker/services/secure_session_storage.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -57,15 +57,27 @@ void main() {
       const keys = SecureDatabaseKeyStore();
       final preservedKey = await keys.read(accountHash);
       expect(preservedKey, isNotNull);
-      await SecureSessionStorage.storage.delete(
-        key: 'expense_database_v1_$accountHash',
+      // Simulate key loss in the database namespace for this new synthetic
+      // account only. The auth store does not contain the database key.
+      const store = FlutterSecureStorage(
+        aOptions: AndroidOptions(
+          resetOnError: false,
+          migrateWithBackup: true,
+          storageNamespace: 'expenseai_database_v1',
+          preferencesKeyPrefix:
+              'VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIHNlY3VyZSBzdG9yYWdlCg',
+        ),
       );
-      await expectLater(
-        ExpenseRepository.open(account),
-        throwsA(isA<DatabaseKeyUnavailable>()),
-      );
-      // Restore only the synthetic key; no real application data is accessed.
-      await keys.write(accountHash, preservedKey!);
+      try {
+        await store.delete(key: 'expense_database_v1_$accountHash');
+        expect(await keys.read(accountHash), isNull);
+        await expectLater(
+          ExpenseRepository.open(account),
+          throwsA(isA<DatabaseKeyUnavailable>()),
+        );
+      } finally {
+        await keys.write(accountHash, preservedKey!);
+      }
       repository = await ExpenseRepository.open(account);
       expect((await repository.read()).pendingOperations, hasLength(2));
       await repository.close();

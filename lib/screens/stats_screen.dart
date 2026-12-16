@@ -1,4 +1,5 @@
 import 'plan_screen.dart';
+import '../services/money_plan.dart';
 import '../utils/motion.dart';
 import '../utils/transitions.dart';
 import 'transactions_screen.dart';
@@ -18,6 +19,33 @@ class StatsScreen extends StatefulWidget {
 }
 
 class _StatsScreenState extends State<StatsScreen> {
+  bool _cycle = false;
+  Future<void> _choosePeriod(bool cycle) async {
+    final selected = await showModalBottomSheet<bool>(
+      context: context,
+      sheetAnimationStyle: AppMotion.sheet(context),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final option in [true, false])
+              ListTile(
+                title: Text(option ? 'Pay cycle' : 'Calendar month'),
+                trailing: cycle == option ? const Icon(Icons.check) : null,
+                onTap: () => Navigator.pop(ctx, option),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || selected == null) return;
+    setState(() {
+      _cycle = selected;
+      final now = DateTime.now();
+      _month = DateTime(now.year, now.month);
+    });
+  }
+
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
   Future<void> _chooseDay(MonthlyStats stats) async {
     final day = await showModalBottomSheet<DateTime>(
@@ -31,7 +59,7 @@ class _StatsScreenState extends State<StatsScreen> {
             final date = DateTime(
               stats.month.year,
               stats.month.month,
-              index + 1,
+              stats.month.day + index,
             );
             return ListTile(
               title: Text(DateFormat('EEE, d MMM').format(date)),
@@ -65,35 +93,58 @@ class _StatsScreenState extends State<StatsScreen> {
       appBar: AppBar(title: const Text('Stats')),
       body: Consumer<ExpenseProvider>(
         builder: (context, provider, _) {
-          final stats = MonthlyStats.fromExpenses(provider.expenses, _month);
+          final plan = provider.plan ?? MoneyPlan();
+          final cycle = _cycle && plan.payday != 1;
+          final current = plan.cycleStart(now);
+          final offset =
+              (_month.year - now.year) * 12 + _month.month - now.month;
+          final start = cycle
+              ? monthDay(current.year, current.month + offset, plan.payday)
+              : _month;
+          final end = monthDay(
+            start.year,
+            start.month + 1,
+            cycle ? plan.payday : 1,
+          );
+          final last = DateTime(end.year, end.month, end.day - 1);
+          final stats = MonthlyStats.inPeriod(provider.expenses, start, end);
           return ListView(
             padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
             children: [
               Row(
                 children: [
                   IconButton(
-                    tooltip: 'Previous month',
+                    tooltip: cycle ? 'Previous cycle' : 'Previous month',
                     onPressed: () => setState(
                       () => _month = DateTime(_month.year, _month.month - 1),
                     ),
                     icon: const Icon(Icons.chevron_left_rounded),
                   ),
                   Expanded(
-                    child: Reveal(
-                      key: ValueKey(_month),
-                      offset: const Offset(0, 4),
-                      child: Text(
-                        DateFormat('MMMM yyyy').format(_month),
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w500,
+                    child: InkWell(
+                      onTap: plan.payday == 1
+                          ? null
+                          : () => _choosePeriod(cycle),
+                      child: Center(
+                        child: Reveal(
+                          key: ValueKey((start, cycle)),
+                          offset: const Offset(0, 4),
+                          child: Text(
+                            cycle
+                                ? '${DateFormat('d MMM').format(start)} – ${DateFormat('d MMM y').format(last)}'
+                                : DateFormat('MMMM yyyy').format(_month),
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
                         ),
                       ),
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Next month',
+                    tooltip: cycle ? 'Next cycle' : 'Next month',
                     onPressed: _month.isBefore(currentMonth)
                         ? () => setState(
                             () => _month = DateTime(
@@ -141,7 +192,9 @@ class _StatsScreenState extends State<StatsScreen> {
                         const SizedBox(height: 16),
                         Text(
                           provider.loadError == null
-                              ? 'No records this month'
+                              ? (cycle
+                                    ? 'No records this cycle'
+                                    : 'No records this month')
                               : 'Stats unavailable',
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
@@ -162,7 +215,7 @@ class _StatsScreenState extends State<StatsScreen> {
                     alignment: Alignment.centerLeft,
                     fit: BoxFit.scaleDown,
                     child: Text(
-                      CurrencyFormatter.format(stats.spent),
+                      CurrencyFormatter.formatPrecise(stats.spent),
                       style: const TextStyle(
                         fontSize: 44,
                         fontWeight: FontWeight.w400,
@@ -177,11 +230,11 @@ class _StatsScreenState extends State<StatsScreen> {
                     children: [
                       _Figure(
                         label: 'Income',
-                        value: CurrencyFormatter.format(stats.income),
+                        value: CurrencyFormatter.formatPrecise(stats.income),
                       ),
                       _Figure(
                         label: 'Net recorded',
-                        value: CurrencyFormatter.format(stats.net),
+                        value: CurrencyFormatter.formatPrecise(stats.net),
                       ),
                     ],
                   ),
@@ -206,13 +259,17 @@ class _StatsScreenState extends State<StatsScreen> {
                       ),
                     ],
                   ),
-                  _DailyBars(values: stats.dailySpending, month: _month),
+                  _DailyBars(values: stats.dailySpending, month: start),
                   const SizedBox(height: 6),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('1'),
-                      Text('${stats.dailySpending.length}'),
+                      Text(cycle ? DateFormat('d MMM').format(start) : '1'),
+                      Text(
+                        cycle
+                            ? DateFormat('d MMM').format(last)
+                            : '${stats.dailySpending.length}',
+                      ),
                     ],
                   ),
                   const SizedBox(height: 28),
@@ -222,7 +279,11 @@ class _StatsScreenState extends State<StatsScreen> {
                   ),
                   const SizedBox(height: 12),
                   if (stats.categories.isEmpty)
-                    const Text('No expenses recorded in this month.'),
+                    Text(
+                      cycle
+                          ? 'No expenses recorded in this cycle.'
+                          : 'No expenses recorded in this month.',
+                    ),
                   for (final entry in stats.categories.entries)
                     InkWell(
                       onTap: () => Navigator.push(
@@ -231,8 +292,8 @@ class _StatsScreenState extends State<StatsScreen> {
                           TransactionsScreen(
                             initialCategory: entry.key,
                             spendingRange: DateTimeRange(
-                              start: _month,
-                              end: DateTime(_month.year, _month.month + 1, 0),
+                              start: start,
+                              end: last,
                             ),
                           ),
                         ),
@@ -257,7 +318,9 @@ class _StatsScreenState extends State<StatsScreen> {
                                 const SizedBox(width: 10),
                                 Expanded(child: Text(entry.key.label)),
                                 const SizedBox(width: 8),
-                                Text(CurrencyFormatter.format(entry.value)),
+                                Text(
+                                  CurrencyFormatter.formatPrecise(entry.value),
+                                ),
                                 const Icon(Icons.chevron_right, size: 18),
                               ],
                             ),
@@ -321,10 +384,10 @@ class _DailyBars extends StatelessWidget {
               child: Tooltip(
                 triggerMode: TooltipTriggerMode.tap,
                 message:
-                    '${DateFormat('d MMM').format(DateTime(month.year, month.month, day + 1))}: ${CurrencyFormatter.format(values[day])}',
+                    '${DateFormat('d MMM').format(DateTime(month.year, month.month, month.day + day))}: ${CurrencyFormatter.formatPrecise(values[day])}',
                 child: Semantics(
                   label:
-                      'Day ${day + 1}: ${CurrencyFormatter.format(values[day])}',
+                      '${DateFormat('d MMM').format(DateTime(month.year, month.month, month.day + day))}: ${CurrencyFormatter.formatPrecise(values[day])}',
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 2),
                     child: Align(

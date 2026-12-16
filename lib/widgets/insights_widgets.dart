@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:shimmer/shimmer.dart';
 import '../utils/constants.dart';
 import '../utils/formatters.dart';
 import 'insights_painters.dart';
@@ -85,7 +84,7 @@ class _PulsingBorderState extends State<PulsingBorder>
       builder: (_, child) => Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(widget.radius),
-          border: Border.all(color: widget.color.withOpacity(_anim.value), width: 1.5),
+          border: Border.all(color: widget.color.withAlpha((255.0 * _anim.value).round()), width: 1.5),
         ),
         child: child,
       ),
@@ -131,7 +130,7 @@ class _InsightsEmptyStateState extends State<InsightsEmptyState>
                 size: const Size(140, 140),
                 painter: OrbitPainter(
                   angle: _orbitCtrl.value * 2 * math.pi,
-                  color: AppColors.primaryEnd.withOpacity(0.5),
+                  color: AppColors.primaryEnd.withAlpha(128),
                 ),
               ),
             ),
@@ -142,7 +141,7 @@ class _InsightsEmptyStateState extends State<InsightsEmptyState>
                 decoration: BoxDecoration(
                   gradient: AppColors.primaryGradient,
                   borderRadius: BorderRadius.circular(24),
-                  boxShadow: [BoxShadow(color: AppColors.primaryStart.withOpacity(0.35), blurRadius: 16, spreadRadius: 2)],
+                  boxShadow: [BoxShadow(color: AppColors.primaryStart.withAlpha(89), blurRadius: 16, spreadRadius: 2)],
                 ),
                 child: const Icon(Icons.analytics_outlined, color: Colors.white, size: 32),
               ),
@@ -152,7 +151,7 @@ class _InsightsEmptyStateState extends State<InsightsEmptyState>
         const SizedBox(height: 20),
         Text('No data yet', style: GoogleFonts.outfit(color: cs.onSurface, fontSize: 18, fontWeight: FontWeight.w700)),
         const SizedBox(height: 6),
-        Text('Add your first expense to see insights', style: GoogleFonts.outfit(color: cs.onSurface.withOpacity(0.45), fontSize: 13)),
+        Text('Add your first expense to see insights', style: GoogleFonts.outfit(color: cs.onSurface.withAlpha(115), fontSize: 13)),
       ]),
     );
   }
@@ -169,7 +168,7 @@ Widget buildSectionHeader(String title, ColorScheme cs) {
       ),
       const SizedBox(width: 8),
       Text(title.toUpperCase(), style: AppTextStyles.labelCaps.copyWith(
-        color: cs.onSurface.withOpacity(0.5),
+        color: cs.onSurface.withAlpha(128),
         letterSpacing: 1.8,
         fontFamily: GoogleFonts.outfit().fontFamily,
       )),
@@ -188,9 +187,9 @@ Widget glassCard({required Widget child, required ColorScheme cs, double radius 
         child: Container(
           padding: padding ?? const EdgeInsets.all(20),
           decoration: BoxDecoration(
-            color: cs.surface.withOpacity(0.7),
+            color: cs.surface.withAlpha(179),
             borderRadius: BorderRadius.circular(radius),
-            border: Border.all(color: cs.outline.withOpacity(0.15)),
+            border: Border.all(color: cs.outline.withAlpha(38)),
           ),
           child: child,
         ),

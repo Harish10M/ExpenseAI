@@ -1,4 +1,7 @@
 import '../services/money_plan.dart';
+import '../providers/expense_provider.dart';
+import '../providers/budget_provider.dart';
+import '../widgets/money_form.dart';
 import '../utils/motion.dart';
 import 'package:confetti/confetti.dart';
 import 'package:flutter/material.dart';
@@ -225,8 +228,11 @@ Give a SHORT (2-3 sentences) motivational coaching message. Include specific num
                 .firstOrNull;
             if (updated != null && updated.progressPercent >= 1.0) {
               _celebrateGoal();
+            } else {
+              HapticFeedback.lightImpact();
             }
           }
+          return ok;
         },
       ),
     );
@@ -332,6 +338,86 @@ class _SummaryHeader extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+Future<void> _planGoal(BuildContext context, FinancialGoal goal) async {
+  final data = context.read<ExpenseProvider>();
+  final goals = context.read<GoalProvider>();
+  final plan = data.plan;
+  final message = ScaffoldMessenger.of(context);
+  if (plan == null || goals.isLoading || goals.error != null) {
+    message.showSnackBar(
+      const SnackBar(content: Text('Refresh your goals and try again.')),
+    );
+    return;
+  }
+  final now = DateTime.now();
+  final ids = goals.goals.where((g) => !g.isCompleted).map((g) => g.id).toSet();
+  final assigned = plan.assignments(now, ids);
+  final current = assigned[goal.id] ?? 0;
+  final other = assigned.values.fold<int>(0, (a, b) => a + b) - current;
+  final period = plan.period(
+    now,
+    data.expenses,
+    (context.read<BudgetProvider>().totalMonthlyBudget * 100).round(),
+  );
+  if (period.budget <= 0) {
+    message.showSnackBar(
+      const SnackBar(content: Text('Set a budget on Home first.')),
+    );
+    return;
+  }
+  final result = await moneyForm(
+    context,
+    'Plan this payday',
+    ['Amount for ${goal.title}'],
+    [(current / 100).toStringAsFixed(2)],
+    (v) {
+      final n = paise(v.first);
+      if (n == null) return 'Enter an amount or zero to remove the plan.';
+      if (n + other > period.budget) return 'This exceeds your cycle budget.';
+      return null;
+    },
+    help:
+        '${money(plan.reserve)} reserved · ${money(plan.reserve - other - current)} unassigned. This is for this cycle only. No contribution will be recorded.',
+  );
+  if (result == null || !context.mounted) return;
+  final n = paise(result.first)!;
+  final reserve = other + n > plan.reserve ? other + n : plan.reserve;
+  if (reserve > plan.reserve &&
+      !await agree(
+        context,
+        'Increase savings reserve?',
+        'Reserve ${money(reserve)} per cycle. This leaves ${money(period.dailyAfter(reserve - plan.reserve))} per day this cycle. The goal assignment ends on reset.',
+        'Increase reserve',
+      ))
+    return;
+  if (!context.mounted) return;
+  try {
+    if (data.plan != plan ||
+        plan.cycleKey(DateTime.now()) != plan.cycleKey(now) ||
+        !goals.goals.any((g) => g.id == goal.id && !g.isCompleted))
+      throw StateError('Plan changed');
+    await data.changePlan((p) {
+      p.reserve = reserve;
+      p.assign(now, ids, goal.id, n);
+    });
+    if (context.mounted)
+      message.showSnackBar(
+        SnackBar(
+          content: SavedMessage(
+            'Plan saved · ${money(reserve - other - n)} unassigned',
+          ),
+        ),
+      );
+  } catch (_) {
+    if (context.mounted)
+      message.showSnackBar(
+        const SnackBar(
+          content: Text('Could not update the plan. Reopen it and try again.'),
+        ),
+      );
   }
 }
 
@@ -601,6 +687,13 @@ class _GoalCardState extends State<_GoalCard> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (!goal.isCompleted &&
+                        context.watch<ExpenseProvider?>()?.plan != null)
+                      TextButton.icon(
+                        icon: const Icon(Icons.event_note_outlined),
+                        label: const Text('Plan this payday'),
+                        onPressed: () => _planGoal(context, goal),
+                      ),
                     // Action buttons
                     Row(
                       children: [
@@ -710,10 +803,7 @@ class _ActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      onTap: () {
-        HapticFeedback.lightImpact();
-        onTap();
-      },
+      onTap: onTap,
       borderRadius: BorderRadius.circular(10),
       child: Container(
         padding: EdgeInsets.symmetric(
@@ -1158,7 +1248,7 @@ class _AddGoalSheetState extends State<_AddGoalSheet> {
 class _ContributeSheet extends StatefulWidget {
   final FinancialGoal goal;
   final String currency;
-  final Future<void> Function(double amount, String? note) onContribute;
+  final Future<bool> Function(double amount, String? note) onContribute;
 
   const _ContributeSheet({
     required this.goal,
@@ -1183,15 +1273,32 @@ class _ContributeSheetState extends State<_ContributeSheet> {
   }
 
   Future<void> _save() async {
-    final amount = double.tryParse(_amountCtrl.text.replaceAll(',', ''));
-    if (amount == null || amount <= 0) return;
-    setState(() => _isSaving = true);
-    await widget.onContribute(
-      amount,
+    if (_isSaving) return;
+    final amount = paise(_amountCtrl.text);
+    if (amount == null || amount <= 0) {
+      setState(() => _issue = 'Enter a positive amount.');
+      return;
+    }
+    setState(() {
+      _isSaving = true;
+      _issue = null;
+    });
+    final ok = await widget.onContribute(
+      amount / 100,
       _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
     );
-    if (mounted) Navigator.pop(context);
+    if (!mounted) return;
+    if (ok) {
+      Navigator.pop(context);
+    } else {
+      setState(() {
+        _isSaving = false;
+        _issue = 'Could not save. Check goal history before retrying.';
+      });
+    }
   }
+
+  String? _issue;
 
   @override
   Widget build(BuildContext context) {
@@ -1205,83 +1312,90 @@ class _ContributeSheetState extends State<_ContributeSheet> {
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Center(
-            child: Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: cs.outline.withValues(alpha: 0.4),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'Add Contribution',
-            style: TextStyle(
-              color: cs.onSurface,
-              fontSize: 18,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          Text(
-            widget.goal.title,
-            style: TextStyle(
-              color: cs.onSurface.withValues(alpha: 0.5),
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(height: 20),
-          _TextField(
-            controller: _amountCtrl,
-            label: 'Amount (${widget.currency})',
-            hint: '0',
-            keyboardType: TextInputType.number,
-            autofocus: true,
-          ),
-          const SizedBox(height: 12),
-          _TextField(
-            controller: _noteCtrl,
-            label: 'Note (optional)',
-            hint: 'e.g. Monthly savings transfer',
-          ),
-          const SizedBox(height: 24),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: _isSaving ? null : _save,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryStart,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: cs.outline.withValues(alpha: 0.4),
+                  borderRadius: BorderRadius.circular(2),
                 ),
               ),
-              child: _isSaving
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        color: Colors.white,
-                        strokeWidth: 2,
-                      ),
-                    )
-                  : const Text(
-                      'Save',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w500,
-                        fontSize: 15,
-                      ),
-                    ),
             ),
-          ),
-        ],
+            const SizedBox(height: 16),
+            Text(
+              'Add Contribution',
+              style: TextStyle(
+                color: cs.onSurface,
+                fontSize: 18,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            Text(
+              widget.goal.title,
+              style: TextStyle(
+                color: cs.onSurface.withValues(alpha: 0.5),
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 20),
+            _TextField(
+              controller: _amountCtrl,
+              label: 'Amount (${widget.currency})',
+              hint: '0',
+              keyboardType: TextInputType.number,
+              autofocus: true,
+            ),
+            const SizedBox(height: 12),
+            _TextField(
+              controller: _noteCtrl,
+              label: 'Note (optional)',
+              hint: 'e.g. Monthly savings transfer',
+            ),
+            if (_issue != null)
+              Semantics(
+                liveRegion: true,
+                child: Text(_issue!, style: TextStyle(color: cs.error)),
+              ),
+            const SizedBox(height: 24),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: _isSaving ? null : _save,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primaryStart,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                child: _isSaving
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          color: Colors.white,
+                          strokeWidth: 2,
+                        ),
+                      )
+                    : const Text(
+                        'Save',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w500,
+                          fontSize: 15,
+                        ),
+                      ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

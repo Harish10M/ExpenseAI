@@ -20,29 +20,66 @@ void main() {
       ..resetDevicePixelRatio();
   });
 
-  testWidgets('uncertain automatic transaction remains usable on small screens',
+  for (final mode in Brightness.values) {
+    testWidgets(
+      'Signed amounts use red for spending and green for income in $mode',
       (tester) async {
-    final expense = Expense(
-      id: 'captured-1',
-      title: 'Unknown merchant with a very long transaction title',
-      amount: 12599,
-      category: ExpenseCategory.other,
-      date: DateTime(2026, 9, 5),
-      merchant: 'Unknown',
-      source: ExpenseSource.notification,
-      reviewStatus: ExpenseReviewStatus.needsReview,
+        for (final income in [false, true]) {
+          final expense = Expense(
+            id: 'sample',
+            title: 'Sample',
+            amount: 100,
+            category: income ? ExpenseCategory.income : ExpenseCategory.food,
+            date: DateTime(2026),
+          );
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: ThemeData(brightness: mode),
+              home: Scaffold(
+                body: ExpenseCard(expense: expense, onTap: () {}),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final color = tester
+              .widget<Text>(find.textContaining(income ? '+₹100' : '−₹100'))
+              .style!
+              .color!;
+          expect(
+            income ? color.g : color.r,
+            greaterThan(income ? color.r : color.g),
+          );
+        }
+      },
     );
+  }
 
-    await tester.pumpWidget(_testApp(expense, textScale: 1.5));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'uncertain automatic transaction remains usable on small screens',
+    (tester) async {
+      final expense = Expense(
+        id: 'captured-1',
+        title: 'Unknown merchant with a very long transaction title',
+        amount: 12599,
+        category: ExpenseCategory.other,
+        date: DateTime(2026, 9, 5),
+        merchant: 'Unknown',
+        source: ExpenseSource.notification,
+        reviewStatus: ExpenseReviewStatus.needsReview,
+      );
 
-    expect(find.text('Needs review'), findsOneWidget);
-    expect(find.textContaining('₹12,599'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+      await tester.pumpWidget(_testApp(expense, textScale: 1.5));
+      await tester.pumpAndSettle();
 
-  testWidgets('manual transaction does not show an automatic source badge',
-      (tester) async {
+      expect(find.text('Needs review'), findsOneWidget);
+      expect(find.textContaining('₹12,599'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('manual transaction does not show an automatic source badge', (
+    tester,
+  ) async {
     final expense = Expense(
       id: 'manual-1',
       title: 'Coffee',
@@ -73,19 +110,15 @@ Widget _testApp(Expense expense, {double textScale = 1}) {
       ),
     ),
     builder: (context, child) => MediaQuery(
-      data: MediaQuery.of(context).copyWith(
-        textScaler: TextScaler.linear(textScale),
-      ),
+      data: MediaQuery.of(
+        context,
+      ).copyWith(textScaler: TextScaler.linear(textScale)),
       child: child!,
     ),
     home: Scaffold(
       body: Padding(
         padding: const EdgeInsets.all(12),
-        child: ExpenseCard(
-          expense: expense,
-          onDelete: () {},
-          onTap: () {},
-        ),
+        child: ExpenseCard(expense: expense, onDelete: () {}, onTap: () {}),
       ),
     ),
   );

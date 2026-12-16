@@ -221,6 +221,18 @@ class _SetupState extends State<OnboardingScreen> with WidgetsBindingObserver {
           return;
         }
         final session = data.transactionImportSession;
+        final assigned = plan.assignedFor(DateTime.now());
+        final reset =
+            assigned > 0 && (plan.payday != payday || assigned > savings);
+        if (reset &&
+            !await agree(
+              context,
+              'Reset this cycle’s goal plan?',
+              'The new budget clears the amounts assigned to goals. Recorded contributions stay unchanged.',
+              'Reset plan',
+            ))
+          return;
+        if (!mounted || session != data.transactionImportSession) return;
         if (payday == 1 && !await budgets.setOverallBudget(budget / 100)) {
           if (mounted)
             setState(() {
@@ -233,6 +245,7 @@ class _SetupState extends State<OnboardingScreen> with WidgetsBindingObserver {
         if (!mounted || session != data.transactionImportSession) return;
         try {
           await data.changePlan((p) {
+            if (reset || p.payday != payday) p.resetAssignments();
             p.payday = payday;
             p.limit = budget;
             p.reserve = savings;
@@ -559,7 +572,7 @@ class _SetupState extends State<OnboardingScreen> with WidgetsBindingObserver {
                               style: t.textTheme.titleSmall,
                             ),
                             if (canEstimate && savings <= budget)
-                              DailyAmounts(p)
+                              DailyAmounts(p, interactive: false)
                             else if (savings <= budget)
                               const Text(
                                 'Daily amounts will appear once spending is available.',

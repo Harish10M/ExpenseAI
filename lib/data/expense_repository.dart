@@ -163,14 +163,25 @@ class ExpenseRepository {
   /// Checks the same ledger snapshot for live capture and SMS import, so a
   /// notification arriving during an import cannot insert the same payment.
   Future<({ExpenseLocalState state, Set<String> addedIds})> capturePayments(
-    List<PaymentCapture> captures,
-  ) => _serial(() async {
+    List<PaymentCapture> captures, {
+    bool automatic = false,
+    Set<String> uncertain = const {},
+    bool resolving = false,
+  }) => _serial(() async {
     final addedIds = <String>{};
     await database.transaction(() async {
       final existing = (await _snapshot()).expenses;
       for (final capture in captures) {
         final expense = capture.expense;
         final reference = capture.referenceKey;
+        final key = reviewKey(capture);
+        final held = await _captureReceipt(key);
+        if (resolving && held == null) continue;
+        if (held != null && capture.allowPossibleDuplicate) {
+          await (database.delete(
+            database.captureReceipts,
+          )..where((r) => r.eventId.equals(key))).go();
+        }
         if (await _captureReceipt(capture.eventId) != null ||
             (reference != null &&
                 await _captureReceipt('payment:$reference') != null)) {
@@ -178,7 +189,19 @@ class ExpenseRepository {
         }
 
         if (!capture.allowPossibleDuplicate &&
-            await _hasNearbyPayment(existing, expense, reference)) {
+            (held != null ||
+                uncertain.contains(capture.eventId) ||
+                await _hasNearbyPayment(existing, expense, reference))) {
+          if (automatic && held == null) {
+            await _recordCapture(
+              key,
+              jsonEncode({
+                'expense': expense.toJson(),
+                'event': capture.eventId,
+                'reference': reference,
+              }),
+            );
+          }
           continue;
         }
 
@@ -195,6 +218,41 @@ class ExpenseRepository {
     if (addedIds.isNotEmpty) generation++;
     return (state: await _snapshot(), addedIds: addedIds);
   });
+
+  static String reviewKey(PaymentCapture c) =>
+      'hold:${c.referenceKey ?? c.eventId}';
+
+  Future<List<PaymentCapture>> reviewPayments() => _serial(() async {
+    final rows = await (database.select(
+      database.captureReceipts,
+    )..where((r) => r.eventId.like('hold:%'))).get();
+    return rows.map((row) {
+      final data = jsonDecode(row.outcome);
+      return (
+        expense: Expense.fromJson(data['expense']),
+        eventId: data['event'] as String,
+        referenceKey: data['reference'] as String?,
+        allowPossibleDuplicate: true,
+      );
+    }).toList();
+  });
+
+  Future<void> dismissPayment(PaymentCapture c) => _serial(
+    () => database.transaction(() async {
+      final key = reviewKey(c);
+      if (await _captureReceipt(key) == null) return;
+      await (database.delete(
+        database.captureReceipts,
+      )..where((r) => r.eventId.equals(key))).go();
+      for (final id in [
+        c.eventId,
+        if (c.referenceKey != null) 'payment:${c.referenceKey}',
+      ]) {
+        if (await _captureReceipt(id) == null)
+          await _recordCapture(id, 'dismissed');
+      }
+    }),
+  );
 
   Future<bool> _hasNearbyPayment(
     List<Expense> existing,
@@ -368,9 +426,23 @@ class ExpenseRepository {
       final local = await _snapshot();
       final pending = local.pendingOperations.map((op) => op.expenseId).toSet();
       final remoteIds = remote.map((e) => e.id).toSet();
+      final previous = {for (final e in local.expenses) e.id: e};
       for (final expense in remote) {
-        if (!pending.contains(expense.id))
-          await _put(expense, fromServer: true);
+        if (pending.contains(expense.id)) continue;
+        // A legacy server returns only the calendar day. Retain a known
+        // local time for the same transaction and day until it is upgraded.
+        final prior = previous[expense.id];
+        final retainTime =
+            !expense.hasTime &&
+            prior != null &&
+            prior.hasTime &&
+            prior.date.year == expense.date.year &&
+            prior.date.month == expense.date.month &&
+            prior.date.day == expense.date.day;
+        await _put(
+          retainTime ? expense.copyWith(date: prior.date) : expense,
+          fromServer: true,
+        );
       }
       for (final expense in local.expenses) {
         if (!pending.contains(expense.id) && !remoteIds.contains(expense.id)) {

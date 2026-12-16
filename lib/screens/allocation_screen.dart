@@ -10,6 +10,8 @@ import '../models/allocation.dart';
 import '../providers/expense_provider.dart';
 import '../providers/group_provider.dart';
 import '../widgets/money_form.dart';
+import '../utils/motion.dart';
+import 'groups_screen.dart';
 
 class AllocationScreen extends StatefulWidget {
   final Expense expense;
@@ -269,9 +271,11 @@ class _AllocationState extends State<AllocationScreen> {
       ),
       if (groups.isLoading)
         const LinearProgressIndicator()
-      else if (groups.groups.isEmpty)
-        const Text(
-          'Create a group with at least two members in Groups, then return here.',
+      else if (items.isEmpty)
+        TextButton.icon(
+          onPressed: () => showCreateGroupSheet(context),
+          icon: const Icon(Icons.group_add_outlined),
+          label: const Text('Create a group'),
         ),
       for (final g in groups.groups)
         ListTile(
@@ -377,6 +381,21 @@ class _AllocationState extends State<AllocationScreen> {
                     : 'Assign remaining ${money(left)}',
               ),
             ),
+          if (payer != null &&
+              shares.containsKey(payer) &&
+              (items.isEmpty || left == 0)) ...[
+            Text(
+              'You paid ${money(row.grossPaise)} · Your spending ${money(shares[payer]!)}',
+            ),
+            const SizedBox(height: 8),
+            ProgressTrack(
+              value: shares[payer]! / row.grossPaise,
+              label: 'Your share',
+              duration: const Duration(milliseconds: 240),
+            ),
+            const SizedBox(height: 8),
+            Text('Others owe you ${money(row.grossPaise - shares[payer]!)}'),
+          ],
           for (final entry in shares.entries)
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -396,7 +415,7 @@ class _AllocationState extends State<AllocationScreen> {
                       items: items,
                     ),
                   ),
-            child: const Text('Save split'),
+            child: const Text('Save private split'),
           ),
         ],
       ],

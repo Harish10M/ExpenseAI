@@ -5,9 +5,7 @@ import 'secure_legacy_preferences.dart';
 import '../models/coach_goal.dart';
 import '../models/coach_profile.dart';
 import '../models/coach_manual_saving.dart';
-import '../models/expense.dart';
 import 'supabase_service.dart';
-import 'salary_service.dart';
 
 class CoachService {
   static final _client = SupabaseService.client;
@@ -141,7 +139,6 @@ class CoachService {
           .eq('goal_id', goalId)
           .order('date', ascending: false)
           .timeout(const Duration(seconds: 5));
-      if (res == null) return [];
       return (res as List).map((e) => CoachManualSaving.fromJson(e)).toList();
     } catch (_) {
       return [];
@@ -181,7 +178,7 @@ class CoachService {
           .order('date', ascending: true)
           .timeout(const Duration(seconds: 5));
 
-      if (res == null || (res as List).isEmpty) {
+      if (res.isEmpty) {
         return {'tier': 'self_reported', 'weeks': 0};
       }
 
@@ -250,7 +247,7 @@ class CoachService {
           .limit(1)
           .timeout(const Duration(seconds: 5));
 
-      if (res == null || (res as List).isEmpty) {
+      if (res.isEmpty) {
         // All transactions deleted! Revert profile
         final revertedProfile = profile.copyWith(upgradedToActual: false);
         await saveProfile(revertedProfile);
@@ -308,12 +305,10 @@ class CoachService {
           .lte('date', '${endOfLastWeek.year}-${_p(endOfLastWeek.month)}-${_p(endOfLastWeek.day)}')
           .timeout(const Duration(seconds: 5));
 
-      if (res != null) {
-        for (final item in res as List) {
-          final cat = item['category'] as String?;
-          if (cat != 'income') {
-            totalExpenses += (item['amount'] as num).toDouble();
-          }
+      for (final item in res) {
+        final cat = item['category'] as String?;
+        if (cat != 'income') {
+          totalExpenses += (item['amount'] as num).toDouble();
         }
       }
     } catch (_) {}

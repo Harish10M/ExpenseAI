@@ -3,6 +3,10 @@ import 'package:expense_tracker/screens/home_screen.dart';
 import 'package:expense_tracker/models/split_expense.dart';
 import 'package:expense_tracker/services/group_service.dart';
 import 'dart:convert';
+import 'package:expense_tracker/widgets/budget_status_card.dart';
+import 'package:expense_tracker/widgets/money_form.dart';
+import 'package:expense_tracker/screens/stats_screen.dart';
+import 'package:intl/intl.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -82,6 +86,140 @@ Widget shell(Widget screen, Records records) => MultiProvider(
 );
 
 void main() {
+  test(
+    'Forecast excludes paid bills from the daily pace and reserves pending bills once',
+    () {
+      final plan = MoneyPlan()
+        ..limit = 100000
+        ..reserve = 20000;
+      plan.bills.addAll([
+        const Bill('Internet', 10000, 2),
+        const Bill('Rent', 20000, 20),
+      ]);
+      final rows = [
+        Expense(
+          id: 'paid',
+          title: 'Internet',
+          amount: 100,
+          category: ExpenseCategory.food,
+          date: DateTime(2026, 9, 2),
+        ),
+        Expense(
+          id: 'lunch',
+          title: 'Lunch',
+          amount: 50,
+          category: ExpenseCategory.food,
+          date: DateTime(2026, 9, 1),
+        ),
+      ];
+      expect(plan.period(DateTime(2026, 9, 2), rows, 0).forecast, isNull);
+      expect(plan.period(DateTime(2026, 9, 5), rows, 0).forecast, 40000);
+    },
+  );
+  test('grouped amounts and invalid paste', () {
+    expect(paise('1,518', decimalComma: true), 151800);
+    expect(paise('1,23,456.78'), 12345678);
+    expect(paise('10,20,3'), isNull);
+    expect(paise('12,5', decimalComma: true), 1250);
+    expect(paise('1.234'), isNull);
+  });
+  test(
+    'goal assignments survive local serialization without double deduction',
+    () {
+      final p = MoneyPlan()
+        ..payday = 26
+        ..reserve = 100000
+        ..limit = 900000;
+      final now = DateTime(2026, 12, 27);
+      final before = p.period(now, [], 0);
+      p.assign(now, {'trip', 'laptop'}, 'trip', 60000);
+      final copy = MoneyPlan.fromJson(jsonDecode(jsonEncode(p.toJson())));
+      expect(copy.period(now, [], 0).daily, before.daily);
+      expect(copy.assignments(DateTime(2027, 1, 25), {'trip'}), {
+        'trip': 60000,
+      });
+      expect(copy.assignments(DateTime(2027, 1, 26), {'trip'}), isEmpty);
+      expect(copy.assignments(now, {'laptop'}), isEmpty);
+      expect(
+        () => copy.assign(now, {'trip', 'laptop'}, 'laptop', 40001),
+        throwsStateError,
+      );
+      copy.assign(now, {'trip', 'laptop'}, 'laptop', 40000);
+      expect(copy.assignedFor(now), 100000);
+      copy.payday = 5;
+      expect(copy.assignments(now, {'trip', 'laptop'}), isEmpty);
+    },
+  );
+  test(
+    'one matched bill releases the reserve once and exposes the payment',
+    () {
+      final p = MoneyPlan()
+        ..limit = 800000
+        ..bills.add(const Bill('Lunch', 120000, 10));
+      final due = p.period(date, [], 0);
+      final paid = p.period(date, [expense()], 0);
+      expect(due.left, paid.left);
+      expect(paid.bills.single.matchedId, '1');
+      expect(paid.pending, 0);
+    },
+  );
+  testWidgets('purchase preview is reversible and handles an overage', (
+    t,
+  ) async {
+    final p = PlanPeriod(
+      DateTime(2026, 12, 1),
+      DateTime(2027),
+      10,
+      900000,
+      100000,
+      0,
+      [
+        (
+          bill: const Bill('Rent', 200000, 25),
+          due: DateTime(2026, 12, 25),
+          paid: false,
+          skipped: false,
+          matchedId: null,
+        ),
+      ],
+    );
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: DailyAmounts(p))));
+    await t.tap(find.textContaining('To save'));
+    await t.pumpAndSettle();
+    expect(find.byType(TextField),findsNothing);
+    await t.tap(find.text('Try a purchase'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), '1,200');
+    await t.pumpAndSettle();
+    expect(find.textContaining('480 per day'), findsOneWidget);
+    await t.enterText(find.byType(TextField), '6400');
+    await t.pumpAndSettle();
+    expect(find.textContaining('400 over plan'), findsOneWidget);
+    await t.tap(find.text('Close'));
+    await t.pumpAndSettle();
+    expect(p.daily, 60000);
+    expect(p.spent, 0);
+  });
+  testWidgets('Stats selector uses the exact payday range', (t) async {
+    final records = Records();
+    records.plan.payday = 26;
+    final start = records.plan.cycleStart(DateTime.now());
+    records.expenses
+      ..clear()
+      ..add(expense(at: start, amount: 80.2))
+      ..add(expense(id: '2', at: start.subtract(const Duration(days: 1))));
+    await t.pumpWidget(shell(const StatsScreen(), records));
+    await t.pumpAndSettle();
+    await t.tap(find.text(DateFormat('MMMM yyyy').format(DateTime.now())));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Pay cycle'));
+    await t.pumpAndSettle();
+    expect(find.byTooltip('Previous cycle'), findsOneWidget);
+    expect(find.textContaining('80.20'), findsWidgets);
+    await t.tap(find.byTooltip('Previous cycle'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('1,200'), findsWidgets);
+  });
   testWidgets('Budget fields retain focus as the keyboard opens', (t) async {
     t.view.physicalSize = const Size(360, 800);
     t.view.devicePixelRatio = 1;
@@ -157,6 +295,9 @@ void main() {
       expect(find.text('To save ₹4,600'), findsOneWidget);
       expect(find.text('Without saving'), findsOneWidget);
       await t.tap(find.textContaining('Resets '));
+      await t.pumpAndSettle();
+      expect(find.text('1 of 3'), findsNothing);
+      await t.tap(find.text('Edit budget'));
       await t.pumpAndSettle();
       expect(find.text('1 of 3'), findsOneWidget);
       await t.tap(find.text('On payday'));
@@ -403,6 +544,23 @@ void main() {
     expect(r.previous, 55000);
     expect(r.changes[ExpenseCategory.food], 65000);
   });
+  testWidgets('Subscription calendar marks upcoming bills and changes months', (
+    tester,
+  ) async {
+    final r = Records();
+    r.plan.bills.add(Bill('Monthly pass', 3500, DateTime.now().day));
+    await tester.pumpWidget(shell(const PlanScreen(), r));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Subscription calendar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Monthly pass'), findsOneWidget);
+    await tester.tap(find.byTooltip('Next month'));
+    await tester.pumpAndSettle();
+    expect(find.text('Monthly pass'), findsOneWidget);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.text('Subscription calendar'), findsOneWidget);
+  });
   testWidgets('Spending plan supports a short month and narrow layout', (
     tester,
   ) async {
@@ -434,8 +592,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Asha').last);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Save split'));
-    await tester.tap(find.text('Save split'));
+    await tester.ensureVisible(find.text('Save private split'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save private split'));
     await tester.pumpAndSettle();
     expect(r.expenses.first.amount, 120);
     expect(r.expenses.first.grossAmount, 240);

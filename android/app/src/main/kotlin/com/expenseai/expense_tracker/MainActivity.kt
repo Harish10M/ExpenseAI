@@ -87,7 +87,13 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     } catch (_: Exception) { result.error("widget_unavailable","Widget unavailable",null) }
                     "requestSmsAccess" -> requestSmsAccess(result)
-                    "scanTransactionSms" -> scanTransactionSms(result)
+                    "hasSmsAccess" -> result.success(checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED)
+                    "listenerConnected" -> result.success(AppNotificationListenerService.connected)
+                    "retryCapture" -> {
+                        AppNotificationListenerService.eventSink?.let { AppNotificationListenerService.flushPendingToSink(applicationContext,it) }
+                        result.success(null)
+                    }
+                    "scanTransactionSms" -> scanTransactionSms(result, (call.argument<Number>("since"))?.toLong())
                     "isPermissionGranted" -> result.success(isNotificationListenerEnabled())
                     "requestPermission" -> {
                         startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -126,7 +132,7 @@ class MainActivity : FlutterActivity() {
         result?.success(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
     }
 
-    private fun scanTransactionSms(result: MethodChannel.Result) {
+    private fun scanTransactionSms(result: MethodChannel.Result, after: Long?) {
         if (checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
             result.error("sms_access_denied", "SMS access is unavailable", null)
             return
@@ -135,7 +141,7 @@ class MainActivity : FlutterActivity() {
             try {
                 val date = Telephony.Sms.DATE
                 val limit = 400
-                val since = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
+                val since = maxOf(after ?: 0L, System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000)
                 val currency = Regex("(?i)(₹|INR|Rs\\.?)\\s*\\d|\\d\\s*(₹|INR|Rs\\.)")
                 val debit = Regex("(?i)\\b(debited|spent|paid|payment|purchase|withdrawn|deducted|debit|sent)\\b")
                 val sensitive = Regex("(?i)\\b(otp|verification code|one.time.password|passcode)\\b")

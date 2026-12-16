@@ -1,4 +1,10 @@
 import 'package:confetti/confetti.dart';
+import 'package:expense_tracker/providers/expense_provider.dart';
+import 'package:expense_tracker/providers/budget_provider.dart';
+import 'package:expense_tracker/services/money_plan.dart';
+import '../integration_test/design_reference_test.dart'
+    show ReferenceExpenses, ReferenceBudget;
+
 import 'package:expense_tracker/models/goal.dart';
 import 'package:expense_tracker/providers/goal_provider.dart';
 import 'package:expense_tracker/providers/settings_provider.dart';
@@ -55,7 +61,87 @@ class GoalsFixture extends ChangeNotifier implements GoalProvider {
   dynamic noSuchMethod(Invocation invocation) => null;
 }
 
+class PlanningFixture extends ReferenceExpenses {
+  @override
+  final MoneyPlan plan = MoneyPlan()..reserve = 100000;
+  @override
+  Future<void> changePlan(void Function(MoneyPlan) change) async {
+    change(plan);
+    notifyListeners();
+  }
+}
+
 void main() {
+  testWidgets(
+    'Planning a goal does not record a contribution or raise an existing reserve',
+    (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final data = PlanningFixture();
+      final goals = GoalsFixture();
+      await t.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<GoalProvider>.value(value: goals),
+            ChangeNotifierProvider<ExpenseProvider>.value(value: data),
+            ChangeNotifierProvider<BudgetProvider>(
+              create: (_) => ReferenceBudget(),
+            ),
+            ChangeNotifierProvider(create: (_) => SettingsProvider()),
+          ],
+          child: wrap(const GoalsScreen()),
+        ),
+      );
+      await t.pumpAndSettle();
+      await t.tap(find.text('Laptop'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Plan this payday'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Plan this payday'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextFormField), '6');
+      await t.tap(find.text('Continue'));
+      await t.pumpAndSettle();
+      expect(data.plan.assignments(DateTime.now(), {'2'}), {'2': 600});
+      expect(data.plan.reserve, 100000);
+      expect(goals.goals.last.currentAmount, 90);
+    },
+  );
+  for (final reduced in [false, true]) {
+    testWidgets('press maintains layout and respects reduced motion $reduced', (
+      t,
+    ) async {
+      await t.pumpWidget(
+        wrap(
+          const Center(
+            child: PressFeedback(
+              child: ColoredBox(
+                color: Colors.blue,
+                child: SizedBox(width: 140, height: 56),
+              ),
+            ),
+          ),
+          reduced: reduced,
+        ),
+      );
+      final target = find.byType(PressFeedback);
+      final before = t.getRect(target);
+      final gesture = await t.startGesture(before.center);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 90));
+      final transform = find.descendant(
+        of: target,
+        matching: find.byType(Transform),
+      );
+      expect(
+        t.widget<Transform>(transform).transform.entry(0, 0),
+        reduced ? 1 : .985,
+      );
+      expect(t.getRect(target), before);
+      await gesture.cancel();
+      await t.pumpAndSettle();
+      expect(t.widget<Transform>(transform).transform.entry(0, 0), 1);
+    });
+  }
   testWidgets('returning to saved goals does not celebrate or loop', (t) async {
     SharedPreferences.setMockInitialValues({});
     await t.pumpWidget(

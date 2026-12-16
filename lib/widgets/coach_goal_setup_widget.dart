@@ -271,7 +271,7 @@ class _CoachGoalSetupWidgetState extends State<CoachGoalSetupWidget> {
                 borderRadius: BorderRadius.circular(24),
                 boxShadow: [
                   BoxShadow(
-                    color: AppColors.primaryStart.withOpacity(0.25),
+                    color: AppColors.primaryStart.withAlpha(64),
                     blurRadius: 16,
                     offset: const Offset(0, 8),
                   ),
@@ -291,7 +291,7 @@ class _CoachGoalSetupWidgetState extends State<CoachGoalSetupWidget> {
                     widget.isEditing
                         ? 'Update your details to adapt the AI savings plan.'
                         : 'Set a target goal. Our AI Coach will design a hyper-personalized plan to keep you on track.',
-                    style: AppTextStyles.bodyStandard.copyWith(color: Colors.white.withOpacity(0.9)),
+                    style: AppTextStyles.bodyStandard.copyWith(color: Colors.white.withAlpha(230)),
                   ),
                 ],
               ),
@@ -305,7 +305,7 @@ class _CoachGoalSetupWidgetState extends State<CoachGoalSetupWidget> {
                 color: isDark ? AppColors.surfaceCard : Colors.white,
                 borderRadius: BorderRadius.circular(24),
                 border: Border.all(
-                  color: isDark ? AppColors.surfaceBorder.withOpacity(0.3) : AppColors.lightBorder.withOpacity(0.5),
+                  color: isDark ? AppColors.surfaceBorder.withAlpha(77) : AppColors.lightBorder.withAlpha(128),
                 ),
               ),
               child: Column(
@@ -322,7 +322,7 @@ class _CoachGoalSetupWidgetState extends State<CoachGoalSetupWidget> {
                       hintText: 'e.g. Dream Wedding, New Car, Emergency Fund',
                       prefixIcon: const Icon(Icons.flag_rounded),
                       filled: true,
-                      fillColor: isDark ? Colors.black.withOpacity(0.2) : AppColors.lightSurfaceLow,
+                      fillColor: isDark ? Colors.black.withAlpha(51) : AppColors.lightSurfaceLow,
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(16),
                         borderSide: BorderSide.none,
@@ -357,7 +357,7 @@ class _CoachGoalSetupWidgetState extends State<CoachGoalSetupWidget> {
                         ),
                       ),
                       filled: true,
-                      fillColor: isDark ? Colors.black.withOpacity(0.2) : AppColors.lightSurfaceLow,
+                      fillColor: isDark ? Colors.black.withAlpha(51) : AppColors.lightSurfaceLow,
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(16),
                         borderSide: BorderSide.none,
@@ -385,7 +385,7 @@ class _CoachGoalSetupWidgetState extends State<CoachGoalSetupWidget> {
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                       decoration: BoxDecoration(
-                        color: isDark ? Colors.black.withOpacity(0.2) : AppColors.lightSurfaceLow,
+                        color: isDark ? Colors.black.withAlpha(51) : AppColors.lightSurfaceLow,
                         borderRadius: BorderRadius.circular(16),
                       ),
                       child: Row(
@@ -421,7 +421,7 @@ class _CoachGoalSetupWidgetState extends State<CoachGoalSetupWidget> {
                 color: isDark ? AppColors.surfaceCard : Colors.white,
                 borderRadius: BorderRadius.circular(24),
                 border: Border.all(
-                  color: isDark ? AppColors.surfaceBorder.withOpacity(0.3) : AppColors.lightBorder.withOpacity(0.5),
+                  color: isDark ? AppColors.surfaceBorder.withAlpha(77) : AppColors.lightBorder.withAlpha(128),
                 ),
               ),
               child: Column(
@@ -476,9 +476,9 @@ class _CoachGoalSetupWidgetState extends State<CoachGoalSetupWidget> {
                   SliderTheme(
                     data: SliderThemeData(
                       activeTrackColor: AppColors.primaryStart,
-                      inactiveTrackColor: AppColors.primaryStart.withOpacity(0.2),
+                      inactiveTrackColor: AppColors.primaryStart.withAlpha(51),
                       thumbColor: AppColors.primaryStart,
-                      overlayColor: AppColors.primaryStart.withOpacity(0.12),
+                      overlayColor: AppColors.primaryStart.withAlpha(31),
                     ),
                     child: Slider(
                       value: _monthlyIncome.clamp(0.0, 500000.0),
@@ -507,7 +507,7 @@ class _CoachGoalSetupWidgetState extends State<CoachGoalSetupWidget> {
                   color: isDark ? AppColors.surfaceCard : Colors.white,
                   borderRadius: BorderRadius.circular(24),
                   border: Border.all(
-                    color: isDark ? AppColors.surfaceBorder.withOpacity(0.3) : AppColors.lightBorder.withOpacity(0.5),
+                    color: isDark ? AppColors.surfaceBorder.withAlpha(77) : AppColors.lightBorder.withAlpha(128),
                   ),
                 ),
                 child: Column(
@@ -589,7 +589,7 @@ class _CoachGoalSetupWidgetState extends State<CoachGoalSetupWidget> {
                     borderRadius: BorderRadius.circular(16),
                   ),
                   elevation: 4,
-                  shadowColor: AppColors.primaryStart.withOpacity(0.4),
+                  shadowColor: AppColors.primaryStart.withAlpha(102),
                 ),
                 child: provider.isLoading
                     ? const Row(
@@ -677,9 +677,9 @@ class _CoachGoalSetupWidgetState extends State<CoachGoalSetupWidget> {
         SliderTheme(
           data: SliderThemeData(
             activeTrackColor: color,
-            inactiveTrackColor: color.withOpacity(0.2),
+            inactiveTrackColor: color.withAlpha(51),
             thumbColor: color,
-            overlayColor: color.withOpacity(0.12),
+            overlayColor: color.withAlpha(31),
           ),
           child: Slider(
             value: value.clamp(0.0, max),

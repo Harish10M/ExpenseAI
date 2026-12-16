@@ -29,13 +29,13 @@ class SpendingPredictionCard extends StatelessWidget {
           decoration: BoxDecoration(
             gradient: LinearGradient(
               colors: [
-                AppColors.primaryStart.withOpacity(0.08),
-                AppColors.primaryEnd.withOpacity(0.04),
+                AppColors.primaryStart.withAlpha(20),
+                AppColors.primaryEnd.withAlpha(10),
               ],
             ),
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-                color: AppColors.primaryStart.withOpacity(0.2)),
+                color: AppColors.primaryStart.withAlpha(51)),
           ),
           child: Row(
             children: [
@@ -43,7 +43,7 @@ class SpendingPredictionCard extends StatelessWidget {
                 width: 38,
                 height: 38,
                 decoration: BoxDecoration(
-                  color: AppColors.primaryStart.withOpacity(0.12),
+                  color: AppColors.primaryStart.withAlpha(31),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: const Icon(Icons.trending_up_rounded,
@@ -56,7 +56,7 @@ class SpendingPredictionCard extends StatelessWidget {
                   children: [
                     Text('Expected this month',
                         style: TextStyle(
-                            color: cs.onSurface.withOpacity(0.48),
+                            color: cs.onSurface.withAlpha(122),
                             fontSize: 11)),
                     const SizedBox(height: 3),
                     Row(
@@ -75,7 +75,7 @@ class SpendingPredictionCard extends StatelessWidget {
                         const SizedBox(width: 8),
                         Text('• $daysLeft day${daysLeft == 1 ? '' : 's'} left',
                             style: TextStyle(
-                                color: cs.onSurface.withOpacity(0.38),
+                                color: cs.onSurface.withAlpha(97),
                                 fontSize: 11)),
                       ],
                     ),

@@ -70,7 +70,7 @@ class AchievementsScreen extends StatelessWidget {
         borderRadius: BorderRadius.circular(28),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primaryStart.withOpacity(0.3),
+            color: AppColors.primaryStart.withAlpha(77),
             blurRadius: 20,
             offset: const Offset(0, 10),
           ),

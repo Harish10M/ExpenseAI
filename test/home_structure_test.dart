@@ -1,3 +1,5 @@
+import 'package:expense_tracker/services/budget_cache.dart';
+import 'package:expense_tracker/models/budget.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -14,7 +16,118 @@ import 'package:expense_tracker/widgets/expense_card.dart';
 import '../integration_test/design_reference_test.dart'
     show ReferenceExpenses, ReferenceBudget;
 
+class _Refreshing extends ReferenceBudget {
+  void loadBudgetsForTest() => notifyListeners();
+  @override
+  bool get isLoading => true;
+}
+
 void main() {
+  test('Saved budget is valid only for the right month and account', () {
+    final month = DateTime(2026, 12);
+    final raw = BudgetCache.encode(month, [
+      Budget(
+        id: 'id',
+        userId: 'a',
+        category: 'food',
+        amount: 125.50,
+        month: 12,
+        year: 2026,
+      ),
+    ]);
+    expect(BudgetCache.decode(raw, 'a', month)!.single.amount, 125.50);
+    expect(BudgetCache.decode(raw, 'b', month), isNull);
+    expect(BudgetCache.decode(raw, 'a', DateTime(2027, 1)), isNull);
+    expect(BudgetCache.decode('broken', 'a', month), isNull);
+  });
+  testWidgets('Home keeps saved figures during refresh and enters once', (
+    t,
+  ) async {
+    final budget = _Refreshing();
+    await t.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<ExpenseProvider>(
+            create: (_) => ReferenceExpenses(),
+          ),
+          ChangeNotifierProvider<BudgetProvider>.value(value: budget),
+        ],
+        child: const MaterialApp(home: Scaffold(body: HomeScreen())),
+      ),
+    );
+    final hero = find.byType(BudgetStatusCard);
+    expect(hero, findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    final start = t.getTopLeft(hero);
+    await t.pumpAndSettle();
+    final end = t.getTopLeft(hero);
+    expect(end.dy, lessThan(start.dy));
+    budget.loadBudgetsForTest();
+    await t.pump();
+    expect(t.getTopLeft(hero), end);
+  });
+
+  testWidgets('Eye masks numbers without hiding Home or blocking navigation', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<ExpenseProvider>(
+            create: (_) => ReferenceExpenses(),
+          ),
+          ChangeNotifierProvider<BudgetProvider>(
+            create: (_) => ReferenceBudget(),
+          ),
+        ],
+        child: MaterialApp(
+          home: AppTabFrame(
+            body: const HomeScreen(),
+            currentIndex: 0,
+            onTab: (_) {},
+            onAdd: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final numbers = find.byWidgetPredicate(
+      (w) => w is Text && RegExp(r'[0-9]').hasMatch(w.data ?? ''),
+    );
+    expect(numbers, findsWidgets);
+    await tester.tap(find.byTooltip('Hide amounts'));
+    await tester.pumpAndSettle();
+    expect(numbers, findsNothing);
+    expect(find.textContaining('•••'), findsWidgets);
+    expect(find.byType(BudgetStatusCard), findsOneWidget);
+    await tester.drag(find.byType(ListView).first, const Offset(0, -600));
+    await tester.pumpAndSettle();
+    expect(numbers, findsNothing);
+    await tester.tap(find.byTooltip('Show amounts'));
+    await tester.pumpAndSettle();
+    expect(numbers, findsWidgets);
+  });
+  testWidgets('Only the budget button opens the editor', (tester) async {
+    var opens = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: BudgetStatusCard(
+            spent: 20,
+            budget: 100,
+            onSetBudget: () => opens++,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('left in budget'));
+    await tester.tap(find.byType(LinearProgressIndicator));
+    await tester.tap(find.textContaining('spent'));
+    expect(opens, 0);
+    await tester.tap(find.text('Edit budget'));
+    expect(opens, 1);
+  });
   testWidgets('Empty Home opens quick add with the chosen category', (
     tester,
   ) async {

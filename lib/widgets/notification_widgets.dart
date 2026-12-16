@@ -1,3 +1,4 @@
+import '../widgets/home_privacy.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/expense_provider.dart';
@@ -25,7 +26,7 @@ class NotificationPermissionBanner extends StatelessWidget {
             ),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: AppColors.primaryStart.withOpacity(0.4),
+              color: AppColors.primaryStart.withAlpha(102),
               width: 1,
             ),
           ),
@@ -34,7 +35,7 @@ class NotificationPermissionBanner extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: AppColors.primaryStart.withOpacity(0.15),
+                  color: AppColors.primaryStart.withAlpha(38),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: const Icon(
@@ -75,9 +76,11 @@ class NotificationPermissionBanner extends StatelessWidget {
                       .requestNotificationPermission();
                 },
                 style: TextButton.styleFrom(
-                  backgroundColor: AppColors.primaryStart.withOpacity(0.2),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  backgroundColor: AppColors.primaryStart.withAlpha(51),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),
@@ -143,11 +146,17 @@ class _AutoTransactionListenerState extends State<AutoTransactionListener>
               SnackBar(
                 content: Row(
                   children: [
-                    const Icon(Icons.flash_on_rounded,
-                        color: Colors.white, size: 18),
+                    const Icon(
+                      Icons.flash_on_rounded,
+                      color: Colors.white,
+                      size: 18,
+                    ),
                     const SizedBox(width: 8),
                     Text(
-                      'Auto-logged ₹${tx.amount.toStringAsFixed(0)} at ${tx.merchant}',
+                      HomePrivacy.mask(
+                        context,
+                        'Auto-logged ₹${tx.amount.toStringAsFixed(0)} at ${tx.merchant}',
+                      ),
                       style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                   ],
@@ -155,7 +164,8 @@ class _AutoTransactionListenerState extends State<AutoTransactionListener>
                 backgroundColor: const Color(0xFF1DB954),
                 behavior: SnackBarBehavior.floating,
                 shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10)),
+                  borderRadius: BorderRadius.circular(10),
+                ),
                 duration: const Duration(seconds: 4),
               ),
             );

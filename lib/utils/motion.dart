@@ -53,17 +53,19 @@ class ProgressTrack extends StatelessWidget {
     super.key,
     required this.value,
     this.height = 6,
+    this.duration = AppMotion.chart,
     this.color,
     this.background,
     this.label,
   });
   final double value, height;
+  final Duration duration;
   final Color? color, background;
   final String? label;
   @override
   Widget build(BuildContext context) => TweenAnimationBuilder<double>(
     tween: Tween(end: value),
-    duration: AppMotion.duration(context, AppMotion.chart),
+    duration: AppMotion.duration(context, duration),
     curve: AppMotion.curve,
     builder: (context, t, _) => LinearProgressIndicator(
       value: MediaQuery.disableAnimationsOf(context) ? value : t,
@@ -75,6 +77,46 @@ class ProgressTrack extends StatelessWidget {
       semanticsValue: (value * 100).round().toString(),
     ),
   );
+}
+
+class PressFeedback extends StatefulWidget {
+  const PressFeedback({super.key, required this.child});
+  final Widget child;
+  @override
+  State<PressFeedback> createState() => _PressFeedbackState();
+}
+
+class _PressFeedbackState extends State<PressFeedback> {
+  bool pressed = false;
+  void change(bool next) {
+    if (pressed != next) setState(() => pressed = next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    return Listener(
+      onPointerDown: (_) => change(true),
+      onPointerUp: (_) => change(false),
+      onPointerCancel: (_) => change(false),
+      onPointerMove: (event) {
+        if (pressed &&
+            !(Offset.zero & context.size!).contains(event.localPosition))
+          change(false);
+      },
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(end: pressed && !reduced ? 0.985 : 1.0),
+        builder: (_, s, child) =>
+            Transform.scale(scale: s, transformHitTests: false, child: child),
+        duration: AppMotion.duration(
+          context,
+          Duration(milliseconds: pressed ? 70 : 120),
+        ),
+        curve: AppMotion.curve,
+        child: widget.child,
+      ),
+    );
+  }
 }
 
 class SavedMessage extends StatelessWidget {

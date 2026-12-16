@@ -6,9 +6,7 @@ import '../utils/constants.dart';
 enum AppLockResult { success, failed, cancelled, notAvailable }
 
 class AppLockService {
-  static const _storage = FlutterSecureStorage(
-    aOptions: AndroidOptions(encryptedSharedPreferences: true),
-  );
+  static const _storage = FlutterSecureStorage();
   static final _auth = LocalAuthentication();
 
   static const _pinKey = 'app_lock_pin';

@@ -6,10 +6,11 @@ import android.service.notification.StatusBarNotification
 import io.flutter.plugin.common.EventChannel
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.UUID
+import java.security.MessageDigest
 
 class AppNotificationListenerService : NotificationListenerService() {
     companion object {
+        @Volatile var connected = false
         var eventSink: EventChannel.EventSink? = null
         private var failed=false
         @Synchronized fun setAccount(context: Context, account: String?) {
@@ -71,14 +72,18 @@ class AppNotificationListenerService : NotificationListenerService() {
                 (account.isNotEmpty() && SecureNativeStore.read(context,"inbox_$account").optBoolean("overflow",false))
         }
     }
+    override fun onListenerConnected() { connected = true }
+    override fun onListenerDisconnected() { connected = false }
+    override fun onDestroy() { connected = false; super.onDestroy() }
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn==null) return
-        val title=sbn.notification.extras.getString("android.title")?:""
-        val body=sbn.notification.extras.getCharSequence("android.text")?.toString()?:""
-        val text="$title $body"
-        if (Regex("(?i)\\b(otp|verification code|one.time.password|passcode)\\b").containsMatchIn(text)) return
-        if (!Regex("(?i)(₹|INR|Rs\\.?)\\s*[0-9]").containsMatchIn(text)) return
-        if (!Regex("(?i)\\b(paid|debited|credited|spent|payment|purchase|withdrawn|received|refund)\\b").containsMatchIn(text)) return
+        val extras = sbn.notification.extras
+        val title = extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val body = PaymentAlert.body(
+            sbn.packageName, title,
+            extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString().orEmpty(),
+            extras.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
+        ) ?: return
         try {
             synchronized(Companion) {
                 val account=SecureNativeStore.read(this,"session").optString("account","")
@@ -89,7 +94,11 @@ class AppNotificationListenerService : NotificationListenerService() {
                     SecureNativeStore.write(this,"inbox_$account",state.put("overflow",true))
                     return
                 }
-                queue.put(JSONObject().put("id",UUID.randomUUID().toString()).put("package",sbn.packageName)
+                // Redelivery of the same Android post must reuse its receipt.
+                val fingerprint = "${sbn.key}|${sbn.postTime}|$title|$body"
+                val id = MessageDigest.getInstance("SHA-256").digest(fingerprint.toByteArray())
+                    .joinToString("") { "%02x".format(it) }
+                queue.put(JSONObject().put("id","alert:$id").put("package",sbn.packageName)
                     .put("title",title.take(500)).put("body",body.take(4000)).put("time",sbn.postTime))
                 SecureNativeStore.write(this,"inbox_$account",state.put("queue",queue))
             }

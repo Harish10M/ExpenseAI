@@ -5,7 +5,6 @@ import 'dart:ui';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:flutter/services.dart';
 import '../providers/expense_provider.dart';
 import '../providers/budget_provider.dart';
 import '../services/insights_service.dart';
@@ -323,7 +322,7 @@ class _InsightsScreenState extends State<InsightsScreen>
                           style: GoogleFonts.outfit(
                             fontSize: 10,
                             fontWeight: FontWeight.w700,
-                            color: Colors.white.withOpacity(0.75),
+                            color: Colors.white.withAlpha(191),
                             letterSpacing: 1.2,
                           ),
                         ),
@@ -354,10 +353,10 @@ class _InsightsScreenState extends State<InsightsScreen>
                           padding: const EdgeInsets.symmetric(
                               horizontal: 14, vertical: 6),
                           decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.18),
+                            color: Colors.white.withAlpha(46),
                             borderRadius: BorderRadius.circular(20),
                             border: Border.all(
-                                color: Colors.white.withOpacity(0.25)),
+                                color: Colors.white.withAlpha(64)),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -380,10 +379,10 @@ class _InsightsScreenState extends State<InsightsScreen>
                           padding: const EdgeInsets.symmetric(
                               horizontal: 14, vertical: 6),
                           decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.18),
+                            color: Colors.white.withAlpha(46),
                             borderRadius: BorderRadius.circular(20),
                             border: Border.all(
-                                color: Colors.white.withOpacity(0.25)),
+                                color: Colors.white.withAlpha(64)),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -455,9 +454,9 @@ class _InsightsScreenState extends State<InsightsScreen>
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
             decoration: BoxDecoration(
-              color: cs.surface.withOpacity(0.7),
+              color: cs.surface.withAlpha(179),
               borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: cs.outline.withOpacity(0.15)),
+              border: Border.all(color: cs.outline.withAlpha(38)),
             ),
             child: Column(
               children: [
@@ -474,7 +473,7 @@ class _InsightsScreenState extends State<InsightsScreen>
                     Text(
                       'FINANCIAL HEALTH SCORE',
                       style: GoogleFonts.outfit(
-                        color: cs.onSurface.withOpacity(0.4),
+                        color: cs.onSurface.withAlpha(102),
                         fontSize: 11,
                         fontWeight: FontWeight.w800,
                         letterSpacing: 1.5,
@@ -550,13 +549,13 @@ class _InsightsScreenState extends State<InsightsScreen>
           height: 180,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: cs.surface.withOpacity(0.7),
+            color: cs.surface.withAlpha(179),
             borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: cs.outline.withOpacity(0.15)),
+            border: Border.all(color: cs.outline.withAlpha(38)),
           ),
           child: Text('No data yet',
               style: GoogleFonts.outfit(
-                  color: cs.onSurface.withOpacity(0.4), fontSize: 13)),
+                  color: cs.onSurface.withAlpha(102), fontSize: 13)),
         ),
       );
     }
@@ -597,9 +596,9 @@ class _InsightsScreenState extends State<InsightsScreen>
           child: Container(
             padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
             decoration: BoxDecoration(
-              color: cs.surface.withOpacity(0.7),
+              color: cs.surface.withAlpha(179),
               borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: cs.outline.withOpacity(0.15)),
+              border: Border.all(color: cs.outline.withAlpha(38)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -613,14 +612,14 @@ class _InsightsScreenState extends State<InsightsScreen>
                         children: [
                           Text('MONTHLY TREND',
                               style: GoogleFonts.outfit(
-                                  color: cs.onSurface.withOpacity(0.4),
+                                  color: cs.onSurface.withAlpha(102),
                                   fontSize: 10,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: 1.5)),
                           const SizedBox(height: 4),
                           Text('Last 6 months spending',
                               style: GoogleFonts.outfit(
-                                  color: cs.onSurface.withOpacity(0.55),
+                                  color: cs.onSurface.withAlpha(140),
                                   fontSize: 12),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis),
@@ -677,7 +676,7 @@ class _InsightsScreenState extends State<InsightsScreen>
                                     child: Text(
                                       months[trend[idx].month - 1],
                                       style: GoogleFonts.outfit(
-                                          color: cs.onSurface.withOpacity(0.45),
+                                          color: cs.onSurface.withAlpha(115),
                                           fontSize: 10,
                                           fontWeight: FontWeight.bold),
                                     ),
@@ -689,7 +688,7 @@ class _InsightsScreenState extends State<InsightsScreen>
                           gridData: FlGridData(
                             drawVerticalLine: false,
                             getDrawingHorizontalLine: (val) => FlLine(
-                              color: cs.outline.withOpacity(0.1),
+                              color: cs.outline.withAlpha(26),
                               strokeWidth: 0.5,
                             ),
                           ),
@@ -715,9 +714,9 @@ class _InsightsScreenState extends State<InsightsScreen>
                                           ]
                                         : [
                                             AppColors.primaryStart
-                                                .withOpacity(0.35),
+                                                .withAlpha(89),
                                             AppColors.primaryEnd
-                                                .withOpacity(0.35),
+                                                .withAlpha(89),
                                           ],
                                     begin: Alignment.bottomCenter,
                                     end: Alignment.topCenter,
@@ -754,7 +753,7 @@ class _InsightsScreenState extends State<InsightsScreen>
                                           spot.x, spot.y * _masterAnim.value))
                                       .toList(),
                                   isCurved: true,
-                                  color: AppColors.primaryEnd.withOpacity(0.85),
+                                  color: AppColors.primaryEnd.withAlpha(217),
                                   barWidth: 2,
                                   dotData: const FlDotData(show: false),
                                   belowBarData: BarAreaData(show: false),
@@ -790,9 +789,9 @@ class _InsightsScreenState extends State<InsightsScreen>
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.12),
+        color: color.withAlpha(31),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withOpacity(0.25)),
+        border: Border.all(color: color.withAlpha(64)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -828,9 +827,9 @@ class _InsightsScreenState extends State<InsightsScreen>
           child: Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              color: cs.surface.withOpacity(0.7),
+              color: cs.surface.withAlpha(179),
               borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: cs.outline.withOpacity(0.15)),
+              border: Border.all(color: cs.outline.withAlpha(38)),
             ),
             child: Column(
               children: [
@@ -866,7 +865,7 @@ class _InsightsScreenState extends State<InsightsScreen>
                                 return PieChartSectionData(
                                   value: e.value,
                                   color: e.key.color
-                                      .withOpacity(isTouched ? 1 : 0.75),
+                                      .withAlpha(isTouched ? 255 : 191),
                                   radius: isTouched ? 52 : 44,
                                   showTitle: false,
                                   badgeWidget: isTouched
@@ -900,7 +899,7 @@ class _InsightsScreenState extends State<InsightsScreen>
                         children: [
                           Text('TOTAL',
                               style: GoogleFonts.outfit(
-                                color: cs.onSurface.withOpacity(0.4),
+                                color: cs.onSurface.withAlpha(102),
                                 fontSize: 9,
                                 letterSpacing: 1.5,
                                 fontWeight: FontWeight.bold,
@@ -947,7 +946,7 @@ class _InsightsScreenState extends State<InsightsScreen>
                         const SizedBox(width: 4),
                         Text(e.key.label,
                             style: GoogleFonts.outfit(
-                                color: cs.onSurface.withOpacity(0.6),
+                                color: cs.onSurface.withAlpha(153),
                                 fontSize: 11)),
                       ],
                     );
@@ -1012,9 +1011,9 @@ class _InsightsScreenState extends State<InsightsScreen>
                     child: Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: cs.surface.withOpacity(0.7),
+                        color: cs.surface.withAlpha(179),
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: cs.outline.withOpacity(0.15)),
+                        border: Border.all(color: cs.outline.withAlpha(38)),
                       ),
                       child: Row(
                         children: [
@@ -1068,7 +1067,7 @@ class _InsightsScreenState extends State<InsightsScreen>
                                       children: [
                                         Container(
                                           height: 6,
-                                          color: cs.onSurface.withOpacity(0.08),
+                                          color: cs.onSurface.withAlpha(20),
                                         ),
                                         FractionallySizedBox(
                                           widthFactor: pct * _masterAnim.value,
@@ -1082,7 +1081,7 @@ class _InsightsScreenState extends State<InsightsScreen>
                                                   ? [
                                                       BoxShadow(
                                                         color: AppColors.accent
-                                                            .withOpacity(0.4),
+                                                            .withAlpha(102),
                                                         blurRadius: 4,
                                                         spreadRadius: 1,
                                                       ),
@@ -1108,7 +1107,7 @@ class _InsightsScreenState extends State<InsightsScreen>
                                             color: isOver
                                                 ? AppColors.accent
                                                 : cs.onSurface
-                                                    .withOpacity(0.45),
+                                                    .withAlpha(115),
                                             fontSize: 10,
                                             fontWeight: FontWeight.bold,
                                           ),
@@ -1120,7 +1119,7 @@ class _InsightsScreenState extends State<InsightsScreen>
                                       Text(
                                         'Budget: ${CurrencyFormatter.format(budget)}',
                                         style: GoogleFonts.outfit(
-                                          color: cs.onSurface.withOpacity(0.4),
+                                          color: cs.onSurface.withAlpha(102),
                                           fontSize: 10,
                                         ),
                                         maxLines: 1,
@@ -1166,10 +1165,10 @@ class _InsightsScreenState extends State<InsightsScreen>
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                 margin: const EdgeInsets.only(bottom: 12),
                 decoration: BoxDecoration(
-                  color: cs.surface.withOpacity(0.7),
+                  color: cs.surface.withAlpha(179),
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
-                      color: AppColors.primaryStart.withOpacity(0.35),
+                      color: AppColors.primaryStart.withAlpha(89),
                       width: 1.5),
                 ),
                 child: Row(
@@ -1179,7 +1178,7 @@ class _InsightsScreenState extends State<InsightsScreen>
                       child: Text(
                         'TOTAL SUBSCRIPTIONS',
                         style: GoogleFonts.outfit(
-                          color: cs.onSurface.withOpacity(0.6),
+                          color: cs.onSurface.withAlpha(153),
                           fontSize: 11,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 1.0,
@@ -1223,9 +1222,9 @@ class _InsightsScreenState extends State<InsightsScreen>
                   padding:
                       const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   decoration: BoxDecoration(
-                    color: cs.surface.withOpacity(0.7),
+                    color: cs.surface.withAlpha(179),
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: cs.outline.withOpacity(0.15)),
+                    border: Border.all(color: cs.outline.withAlpha(38)),
                   ),
                   child: Row(
                     children: [
@@ -1233,7 +1232,7 @@ class _InsightsScreenState extends State<InsightsScreen>
                         width: 36,
                         height: 36,
                         decoration: BoxDecoration(
-                          color: sub.category.color.withOpacity(0.12),
+                          color: sub.category.color.withAlpha(31),
                           borderRadius: BorderRadius.circular(9),
                         ),
                         child: Icon(sub.category.icon,
@@ -1256,7 +1255,7 @@ class _InsightsScreenState extends State<InsightsScreen>
                             Text(
                               '${sub.monthCount} months detected',
                               style: GoogleFonts.outfit(
-                                  color: cs.onSurface.withOpacity(0.4),
+                                  color: cs.onSurface.withAlpha(102),
                                   fontSize: 11),
                             ),
                           ],
@@ -1362,9 +1361,9 @@ class _InsightsScreenState extends State<InsightsScreen>
           child: Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              color: cs.surface.withOpacity(0.7),
+              color: cs.surface.withAlpha(179),
               borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: cs.outline.withOpacity(0.15)),
+              border: Border.all(color: cs.outline.withAlpha(38)),
             ),
             child: Column(
               children: [
@@ -1380,7 +1379,7 @@ class _InsightsScreenState extends State<InsightsScreen>
                         style: GoogleFonts.outfit(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
-                          color: cs.onSurface.withOpacity(0.4),
+                          color: cs.onSurface.withAlpha(102),
                         ),
                       ),
                     );
@@ -1415,13 +1414,13 @@ class _InsightsScreenState extends State<InsightsScreen>
                       decoration: BoxDecoration(
                         color: spent == 0
                             ? Colors.transparent
-                            : AppColors.primaryStart.withOpacity(intensity),
+                            : AppColors.primaryStart.withAlpha((255.0 * intensity).round()),
                         shape: BoxShape.circle,
                         boxShadow: isHighSpend
                             ? [
                                 BoxShadow(
                                   color:
-                                      AppColors.primaryStart.withOpacity(0.55),
+                                      AppColors.primaryStart.withAlpha(140),
                                   blurRadius: 6,
                                   spreadRadius: 1,
                                 ),
@@ -1431,7 +1430,7 @@ class _InsightsScreenState extends State<InsightsScreen>
                           color: isToday
                               ? AppColors.primaryEnd
                               : (spent == 0
-                                  ? cs.outline.withOpacity(0.1)
+                                  ? cs.outline.withAlpha(26)
                                   : Colors.transparent),
                           width: isToday ? 2.0 : 0.5,
                         ),
@@ -1442,7 +1441,7 @@ class _InsightsScreenState extends State<InsightsScreen>
                           style: GoogleFonts.outfit(
                             fontSize: 11,
                             color: spent == 0
-                                ? cs.onSurface.withOpacity(0.5)
+                                ? cs.onSurface.withAlpha(128)
                                 : (intensity > 0.6
                                     ? Colors.white
                                     : cs.onSurface),
@@ -1463,9 +1462,9 @@ class _InsightsScreenState extends State<InsightsScreen>
                   runSpacing: 8,
                   children: [
                     _buildLegendItem(
-                        'Low', AppColors.primaryStart.withOpacity(0.2), cs),
+                        'Low', AppColors.primaryStart.withAlpha(51), cs),
                     _buildLegendItem(
-                        'Medium', AppColors.primaryStart.withOpacity(0.55), cs),
+                        'Medium', AppColors.primaryStart.withAlpha(140), cs),
                     _buildLegendItem(
                         'High (Glowing)', AppColors.primaryStart, cs,
                         isHigh: true),
@@ -1493,7 +1492,7 @@ class _InsightsScreenState extends State<InsightsScreen>
             boxShadow: isHigh
                 ? [
                     BoxShadow(
-                      color: AppColors.primaryStart.withOpacity(0.6),
+                      color: AppColors.primaryStart.withAlpha(153),
                       blurRadius: 4,
                       spreadRadius: 1,
                     )
@@ -1506,7 +1505,7 @@ class _InsightsScreenState extends State<InsightsScreen>
           label,
           style: GoogleFonts.outfit(
             fontSize: 10,
-            color: cs.onSurface.withOpacity(0.5),
+            color: cs.onSurface.withAlpha(128),
             fontWeight: FontWeight.bold,
           ),
         ),
@@ -1556,12 +1555,12 @@ class _InsightsScreenState extends State<InsightsScreen>
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
               gradient: LinearGradient(
-                colors: [color.withOpacity(0.18), color.withOpacity(0.04)],
+                colors: [color.withAlpha(46), color.withAlpha(10)],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
               borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: color.withOpacity(0.35), width: 1.5),
+              border: Border.all(color: color.withAlpha(89), width: 1.5),
             ),
             child: Row(
               children: [
@@ -1584,7 +1583,7 @@ class _InsightsScreenState extends State<InsightsScreen>
                         desc,
                         style: GoogleFonts.outfit(
                           fontSize: 12,
-                          color: cs.onSurface.withOpacity(0.7),
+                          color: cs.onSurface.withAlpha(179),
                           height: 1.4,
                         ),
                       ),
@@ -1625,9 +1624,9 @@ class _InsightsScreenState extends State<InsightsScreen>
         child: Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: cs.surface.withOpacity(0.7),
+            color: cs.surface.withAlpha(179),
             gradient: LinearGradient(
-              colors: [color.withOpacity(0.07), color.withOpacity(0.02)],
+              colors: [color.withAlpha(18), color.withAlpha(5)],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
@@ -1669,7 +1668,7 @@ class _InsightsScreenState extends State<InsightsScreen>
                           padding: const EdgeInsets.symmetric(
                               horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(
-                            color: color.withOpacity(0.12),
+                            color: color.withAlpha(31),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
@@ -1687,7 +1686,7 @@ class _InsightsScreenState extends State<InsightsScreen>
                     Text(
                       insight.description,
                       style: GoogleFonts.outfit(
-                        color: cs.onSurface.withOpacity(0.65),
+                        color: cs.onSurface.withAlpha(166),
                         fontSize: 12,
                         height: 1.5,
                       ),
@@ -1722,7 +1721,7 @@ class _InsightsScreenState extends State<InsightsScreen>
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: cs.outline.withOpacity(0.15), width: 1.5),
+        border: Border.all(color: cs.outline.withAlpha(38), width: 1.5),
       ),
       child: cardContent,
     );
@@ -1759,7 +1758,7 @@ class _InsightsScreenState extends State<InsightsScreen>
           Text(
             title.toUpperCase(),
             style: GoogleFonts.outfit(
-              color: cs.onSurface.withOpacity(0.4),
+              color: cs.onSurface.withAlpha(102),
               fontSize: 11,
               fontWeight: FontWeight.w800,
               letterSpacing: 1.5,
@@ -1812,7 +1811,7 @@ class _PulsingBorderContainerState extends State<PulsingBorderContainer>
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-                color: widget.color.withOpacity(opacity), width: 1.5),
+                color: widget.color.withAlpha((255.0 * opacity).round()), width: 1.5),
           ),
           child: widget.child,
         );
@@ -1838,7 +1837,7 @@ class ScoreArcPainter extends CustomPainter {
 
     // Background track arc
     final bgPaint = Paint()
-      ..color = cs.outline.withOpacity(0.08)
+      ..color = cs.outline.withAlpha(20)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 14
       ..strokeCap = StrokeCap.round;
@@ -1963,7 +1962,7 @@ class _AnimatedEmptyStateState extends State<AnimatedEmptyState>
                       return CustomPaint(
                         painter: OrbitParticlesPainter(
                           angle: _orbitCtrl.value * 2 * math.pi,
-                          color: AppColors.primaryEnd.withOpacity(0.5),
+                          color: AppColors.primaryEnd.withAlpha(128),
                         ),
                       );
                     },
@@ -1984,7 +1983,7 @@ class _AnimatedEmptyStateState extends State<AnimatedEmptyState>
                       borderRadius: BorderRadius.circular(26),
                       boxShadow: [
                         BoxShadow(
-                          color: AppColors.primaryStart.withOpacity(0.3),
+                          color: AppColors.primaryStart.withAlpha(77),
                           blurRadius: 12,
                           spreadRadius: 2,
                         ),
@@ -2010,7 +2009,7 @@ class _AnimatedEmptyStateState extends State<AnimatedEmptyState>
           Text(
             'Add expenses to see your analytics',
             style: GoogleFonts.outfit(
-              color: widget.cs.onSurface.withOpacity(0.4),
+              color: widget.cs.onSurface.withAlpha(102),
               fontSize: 13,
             ),
           ),
@@ -2062,11 +2061,11 @@ class _ShimmerSweepCardState extends State<ShimmerSweepCard>
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
               colors: [
-                Colors.white.withOpacity(0.0),
-                Colors.white.withOpacity(0.12),
-                Colors.white.withOpacity(0.35),
-                Colors.white.withOpacity(0.12),
-                Colors.white.withOpacity(0.0),
+                Colors.white.withAlpha(0),
+                Colors.white.withAlpha(31),
+                Colors.white.withAlpha(89),
+                Colors.white.withAlpha(31),
+                Colors.white.withAlpha(0),
               ],
               stops: [
                 (val - 0.45).clamp(0.0, 1.0),

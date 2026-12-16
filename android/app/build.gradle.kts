@@ -4,7 +4,9 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-val isStage1TestBuild = project.hasProperty("stage1Test") || project.hasProperty("STAGE1TEST") ||
+val motionTest = project.hasProperty("motionTest") || project.hasProperty("MOTIONTEST")
+val pixelChecks = project.findProperty("target")?.toString()?.endsWith("pixel_flows_test.dart") == true
+val isStage1TestBuild = pixelChecks || motionTest || project.hasProperty("stage1Test") || project.hasProperty("STAGE1TEST") ||
     project.findProperty("target")?.toString()?.contains("integration_test") == true
 
 // Isolated tests must not use production Firebase configuration.
@@ -13,7 +15,8 @@ if (file("google-services.json").exists() && !isStage1TestBuild) {
     apply(plugin = "com.google.firebase.crashlytics")
 }
 
-android {
+@Suppress("DEPRECATION")
+fun configureAndroid() = android {
     namespace = "com.expenseai.expense_tracker"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
@@ -24,15 +27,12 @@ android {
         isCoreLibraryDesugaringEnabled = true
     }
 
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_17.toString()
-    }
 
     defaultConfig {
         applicationId = "com.expenseai.expense_tracker"
-        manifestPlaceholders["appLabel"] = if (isStage1TestBuild) "Kharchu Stage 1 Test" else "@string/app_name"
+        manifestPlaceholders["appLabel"] = if (pixelChecks) "Kharchu UI Checks" else if (motionTest) "Kharchu Motion Test" else if (isStage1TestBuild) "Kharchu Stage 1 Test" else "@string/app_name"
         if (isStage1TestBuild) {
-            applicationIdSuffix = ".stage1test"
+            applicationIdSuffix = if (pixelChecks) ".motionchecks" else if (motionTest) ".motiontest" else ".stage1test"
         }
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
@@ -45,6 +45,13 @@ android {
         release {
             signingConfig = signingConfigs.getByName("debug")
         }
+    }
+}
+
+configureAndroid()
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
 }
 

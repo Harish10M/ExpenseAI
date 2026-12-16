@@ -20,7 +20,7 @@ class ScoreArcPainter extends CustomPainter {
 
     // Track
     final trackPaint = Paint()
-      ..color = cs.outline.withOpacity(0.12)
+      ..color = cs.outline.withAlpha(31)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 10
       ..strokeCap = StrokeCap.round;
@@ -47,7 +47,7 @@ class ScoreArcPainter extends CustomPainter {
       final tipX = cx + r * math.cos(tipAngle);
       final tipY = cy + r * math.sin(tipAngle);
       final glowPaint = Paint()
-        ..color = AppColors.primaryStart.withOpacity(0.6)
+        ..color = AppColors.primaryStart.withAlpha(153)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
       canvas.drawCircle(Offset(tipX, tipY), 8, glowPaint);
       final dotPaint = Paint()..color = AppColors.primaryStart;
@@ -98,7 +98,7 @@ class DonutPainter extends CustomPainter {
 
       final paint = Paint()
         ..color = (i < colors.length ? colors[i] : Colors.grey)
-            .withOpacity(isTouched ? 1.0 : 0.75)
+            .withAlpha(isTouched ? 255 : 191)
         ..style = PaintingStyle.fill;
 
       final path = Path()
@@ -110,7 +110,7 @@ class DonutPainter extends CustomPainter {
 
       if (isTouched) {
         final glowPaint = Paint()
-          ..color = (i < colors.length ? colors[i] : Colors.grey).withOpacity(0.3)
+          ..color = (i < colors.length ? colors[i] : Colors.grey).withAlpha(77)
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
         canvas.drawPath(path, glowPaint);
       }

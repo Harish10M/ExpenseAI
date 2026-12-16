@@ -22,15 +22,15 @@ class SavingsAdviceCard extends StatelessWidget {
           decoration: BoxDecoration(
             gradient: LinearGradient(
               colors: [
-                AppColors.success.withOpacity(0.09),
-                AppColors.primaryEnd.withOpacity(0.05),
+                AppColors.success.withAlpha(23),
+                AppColors.primaryEnd.withAlpha(13),
               ],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-                color: AppColors.success.withOpacity(0.22)),
+                color: AppColors.success.withAlpha(56)),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -39,7 +39,7 @@ class SavingsAdviceCard extends StatelessWidget {
                 width: 36,
                 height: 36,
                 decoration: BoxDecoration(
-                  color: AppColors.success.withOpacity(0.14),
+                  color: AppColors.success.withAlpha(36),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: const Icon(Icons.lightbulb_rounded,

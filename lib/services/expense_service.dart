@@ -49,7 +49,7 @@ class ExpenseService {
             'entity_id': operation.expenseId,
             'expected_revision': expectedRevision,
             'operation_kind': operation.type.name,
-            'payload': operation.expense?.toJson() ?? <String, dynamic>{},
+            'payload': operation.expensePayload ?? <String, dynamic>{},
           },
         )
         .timeout(const Duration(seconds: 15));

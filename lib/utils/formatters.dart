@@ -9,8 +9,13 @@ class CurrencyFormatter {
 
   static final _preciseAmount = NumberFormat('#,##0.##', 'en_IN');
 
-  static String formatPrecise(double amount) =>
-      '$_symbol${_preciseAmount.format(amount)}';
+  static final _fractional = NumberFormat('#,##0.00', 'en_IN');
+  static String formatPrecise(double amount) {
+    final formatter = (amount * 100).round() % 100 == 0
+        ? _preciseAmount
+        : _fractional;
+    return '$_symbol${formatter.format(amount)}';
+  }
 
   static String format(double amount) {
     if (amount >= 1000000) {

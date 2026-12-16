@@ -32,7 +32,7 @@ class NotificationParserService {
   );
 
   static final _unpostedPayment = RegExp(
-    r'\b(failed|declined|unsuccessful|pending|cancelled|canceled|reversed|scheduled|will be debited|will be deducted)\b',
+    r'\b(failed|declined|unsuccessful|pending|cancelled|canceled|reversed|scheduled|processing|payment request|requested|collect request|will be debited|will be deducted)\b',
     caseSensitive: false,
   );
 

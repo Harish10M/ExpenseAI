@@ -1,6 +1,7 @@
 import 'package:expense_tracker/providers/expense_provider.dart';
 import 'package:expense_tracker/screens/transaction_sms_screen.dart';
 import 'package:expense_tracker/services/transaction_sms_service.dart';
+import 'package:expense_tracker/services/notification_parser_service.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +9,23 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   final date = DateTime(2026, 12, 10, 14);
+  test('GPay sent alerts and ICICI debit messages parse as expenses', () {
+    for (final amount in [20, 100]) {
+      final gpay = NotificationParserService.parse(
+        packageName: 'com.google.android.apps.nbu.paisa.user',
+        title: 'Google Pay',
+        body: 'You sent ₹$amount to Fuel',
+      );
+      expect(gpay?.amount, amount);
+      expect(gpay?.isIncome, false);
+      final sms = TransactionMessage.parse(
+        body: 'ICICI Bank Ac XX debited by Rs.$amount.00 at Fuel on 10-Dec',
+        date: date,
+      );
+      expect(sms?.payment.amount, amount);
+      expect(sms?.date, date);
+    }
+  });
   const payment =
       'INR 249.50 debited from A/c X4321 towards Corner Cafe on 10-Dec. UPI Ref 123456789012';
 
@@ -29,6 +47,32 @@ void main() {
       expect(sms?.eventId, isNot(contains('4321')));
     },
   );
+
+  testWidgets('Automatic scans never prompt or include pre-opt-in payments', (
+    tester,
+  ) async {
+    const channel = MethodChannel(
+      'com.expenseai.expense_tracker/notifications',
+    );
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final since = date.millisecondsSinceEpoch;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'hasSmsAccess') return true;
+      expect(call.method, 'scanTransactionSms');
+      expect(call.arguments['since'], since);
+      return {
+        'messages': [
+          for (final n in [-1, 1])
+            {'body': payment, 'date': since + n, 'id': '$n'},
+        ],
+      };
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final result = await TransactionSmsInbox.scan(since: since);
+    expect(result!.messages.single.isBankDebit, isTrue);
+    expect(result.messages.single.date.millisecondsSinceEpoch, since + 1);
+  });
 
   test('Similar SMS alerts respect references and the five minute window', () {
     final first = TransactionMessage.parse(body: payment, date: date)!;

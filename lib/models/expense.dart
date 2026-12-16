@@ -17,6 +17,7 @@ class Expense {
       allocation == null ? grossAmount : allocation!.personal(grossPaise) / 100;
   final ExpenseCategory category;
   final DateTime date;
+  final bool hasTime;
   final String? notes;
   final DateTime createdAt;
   final ExpenseSource source;
@@ -38,6 +39,7 @@ class Expense {
     this.allocation,
     required this.category,
     required this.date,
+    this.hasTime = true,
     this.notes,
     DateTime? createdAt,
     this.merchant,
@@ -52,6 +54,9 @@ class Expense {
   }
 
   factory Expense.fromJson(Map<String, dynamic> json) {
+    final day = json['date'] as String;
+    final clock = json['expense_time'] as String?;
+    final date = day.length == 10 && clock != null ? '${day}T$clock' : day;
     return Expense(
       allocation: json['allocation'] == null
           ? null
@@ -61,7 +66,8 @@ class Expense {
       title: json['title'] as String,
       amount: (json['amount'] as num).toDouble(),
       category: ExpenseCategory.fromString(json['category'] as String),
-      date: DateTime.parse(json['date'] as String),
+      date: DateTime.parse(date),
+      hasTime: date.length > 10,
       notes: json['notes'] as String?,
       createdAt: json['created_at'] != null
           ? DateTime.parse(json['created_at'] as String)
@@ -111,7 +117,9 @@ class Expense {
       'amount': grossAmount,
       'allocation': allocation?.toJson(),
       'category': category.name,
-      'date': date.toIso8601String(),
+      'date': hasTime
+          ? date.toIso8601String()
+          : date.toIso8601String().substring(0, 10),
       'notes': notes,
       'created_at': createdAt.toIso8601String(),
       'merchant': merchant,
@@ -129,6 +137,7 @@ class Expense {
     bool clearAllocation = false,
     ExpenseCategory? category,
     DateTime? date,
+    bool? hasTime,
     String? notes,
     String? merchant,
     String? customCategoryId,
@@ -144,6 +153,7 @@ class Expense {
       allocation: clearAllocation ? null : allocation ?? this.allocation,
       category: category ?? this.category,
       date: date ?? this.date,
+      hasTime: hasTime ?? (date != null || this.hasTime),
       notes: notes ?? this.notes,
       createdAt: createdAt,
       merchant: merchant ?? this.merchant,

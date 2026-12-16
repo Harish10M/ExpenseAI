@@ -1,3 +1,4 @@
+import '../widgets/home_privacy.dart';
 import '../utils/motion.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -35,9 +36,12 @@ class _SpendingBreakdownState extends State<SpendingBreakdown> {
           children: [
             Expanded(
               child: Text(
-                widget.range == null
-                    ? DateFormat("'Spent in' MMMM").format(stats.month)
-                    : 'Spent · ${DateFormat('d MMM').format(widget.range!.start)} – ${DateFormat('d MMM').format(widget.range!.end)}',
+                HomePrivacy.mask(
+                  context,
+                  widget.range == null
+                      ? DateFormat("'Spent in' MMMM").format(stats.month)
+                      : 'Spent · ${DateFormat('d MMM').format(widget.range!.start)} – ${DateFormat('d MMM').format(widget.range!.end)}',
+                ),
                 style: theme.textTheme.titleMedium?.copyWith(
                   color: cs.onSurfaceVariant,
                 ),
@@ -58,7 +62,10 @@ class _SpendingBreakdownState extends State<SpendingBreakdown> {
           child: FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(
-              CurrencyFormatter.formatPrecise(stats.spent),
+              HomePrivacy.mask(
+                context,
+                CurrencyFormatter.formatPrecise(stats.spent),
+              ),
               style: theme.textTheme.displayLarge?.copyWith(
                 fontSize: 52,
                 fontWeight: FontWeight.w500,
@@ -148,9 +155,12 @@ class _SpendingBreakdownState extends State<SpendingBreakdown> {
                           ),
                           const SizedBox(width: 6),
                           Text(
-                            e.value / stats.spent < .01
-                                ? '<1%'
-                                : '${(100 * e.value / stats.spent).round()}%',
+                            HomePrivacy.mask(
+                              context,
+                              e.value / stats.spent < .01
+                                  ? '<1%'
+                                  : '${(100 * e.value / stats.spent).round()}%',
+                            ),
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: cs.onSurfaceVariant,
                             ),
@@ -162,7 +172,10 @@ class _SpendingBreakdownState extends State<SpendingBreakdown> {
                               alignment: Alignment.centerRight,
                               fit: BoxFit.scaleDown,
                               child: Text(
-                                CurrencyFormatter.formatPrecise(e.value),
+                                HomePrivacy.mask(
+                                  context,
+                                  CurrencyFormatter.formatPrecise(e.value),
+                                ),
                                 style: theme.textTheme.titleMedium,
                               ),
                             ),
@@ -183,9 +196,12 @@ class _SpendingBreakdownState extends State<SpendingBreakdown> {
             TextButton(
               onPressed: () => setState(() => expanded = !expanded),
               child: Text(
-                expanded
-                    ? 'Show fewer categories'
-                    : 'Show ${entries.length - 3} more ${entries.length == 4 ? 'category' : 'categories'}',
+                HomePrivacy.mask(
+                  context,
+                  expanded
+                      ? 'Show fewer categories'
+                      : 'Show ${entries.length - 3} more ${entries.length == 4 ? 'category' : 'categories'}',
+                ),
               ),
             ),
         ],

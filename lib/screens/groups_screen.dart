@@ -50,7 +50,7 @@ class _GroupsScreenState extends State<GroupsScreen> {
           IconButton.filledTonal(
             tooltip: 'New group',
             icon: const Icon(Icons.add_rounded),
-            onPressed: () => _showCreateGroupSheet(context),
+            onPressed: () => showCreateGroupSheet(context),
           ),
           const SizedBox(width: 8),
         ],
@@ -68,7 +68,7 @@ class _GroupsScreenState extends State<GroupsScreen> {
 
           if (provider.groups.isEmpty) {
             return _EmptyGroupsState(
-              onCreateTap: () => _showCreateGroupSheet(context),
+              onCreateTap: () => showCreateGroupSheet(context),
             );
           }
 
@@ -100,17 +100,17 @@ class _GroupsScreenState extends State<GroupsScreen> {
       ),
     );
   }
+}
 
-  void _showCreateGroupSheet(BuildContext context) {
-    HapticFeedback.mediumImpact();
-    showModalBottomSheet(
-      sheetAnimationStyle: AppMotion.sheet(context),
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => const _CreateGroupSheet(),
-    );
-  }
+void showCreateGroupSheet(BuildContext context) {
+  HapticFeedback.mediumImpact();
+  showModalBottomSheet(
+    sheetAnimationStyle: AppMotion.sheet(context),
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (_) => const _CreateGroupSheet(),
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

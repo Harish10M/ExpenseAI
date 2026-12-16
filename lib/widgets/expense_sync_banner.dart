@@ -1,3 +1,4 @@
+import 'home_privacy.dart';
 import '../utils/motion.dart';
 import 'package:flutter/material.dart';
 
@@ -21,7 +22,8 @@ class ExpenseSyncBanner extends StatelessWidget {
     final state = _state;
     if (state == null) return const SizedBox.shrink();
 
-    final (:icon, :title, :detail, :color, :action) = state;
+    final (:icon, :title, :color, :action, detail: raw) = state;
+    final detail = HomePrivacy.mask(context, raw);
     return Semantics(
       liveRegion: true,
       button: action != null,

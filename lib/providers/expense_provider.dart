@@ -1,4 +1,5 @@
 import '../services/money_plan.dart';
+import '../services/secure_session_storage.dart';
 import '../services/push_notification_service.dart';
 // ── filename: lib/providers/expense_provider.dart ──
 import 'dart:async';
@@ -54,6 +55,165 @@ class ExpenseProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Timer? _retryTimer;
+  int? _since;
+  bool get smsFallback => _since != null;
+  bool listenerConnected = false;
+  bool checking = false;
+  String? trackingIssue;
+  String lastCapture = 'No alerts processed this session';
+  List<PaymentCapture> heldPayments = const [];
+  DateTime? lastCheck;
+  String _smsKey(String id) => 'sms_fallback_since_$id';
+
+  Future<void> setFallback(bool enable) async {
+    final user = _activeUserId;
+    final epoch = _epoch;
+    if (user == null || !_storageReady || checking) return;
+    checking = true;
+    notifyListeners();
+    try {
+      if (enable && !await TransactionSmsInbox.request()) {
+        if (_current(epoch, user))
+          trackingIssue = 'SMS permission was not granted.';
+        return;
+      }
+      if (!_current(epoch, user)) return;
+      final next = enable ? DateTime.now().millisecondsSinceEpoch : null;
+      await SecureSessionStorage.storage.write(
+        key: _smsKey(user),
+        value: next?.toString(),
+      );
+      if (!_current(epoch, user)) return;
+      _since = next;
+      trackingIssue = null;
+    } catch (_) {
+      if (_current(epoch, user))
+        trackingIssue = 'Could not update SMS access. Try again.';
+    } finally {
+      if (_current(epoch, user)) {
+        checking = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> _readHeld(ExpenseRepository repo, int epoch) async {
+    final rows = await repo.reviewPayments();
+    if (_current(epoch, repo.userId)) {
+      heldPayments = rows;
+      notifyListeners();
+    }
+  }
+
+  Future<void> decidePayment(PaymentCapture capture, bool add) async {
+    if (!heldPayments.any(
+      (c) => c.eventId == capture.eventId && c.expense.id == capture.expense.id,
+    ))
+      return;
+    final repo = _readyRepository();
+    final epoch = _epoch;
+    if (add) {
+      final result = await repo.capturePayments([capture], resolving: true);
+      if (!_current(epoch, repo.userId)) return;
+      _publish(result.state);
+      unawaited(syncPendingChanges());
+    } else {
+      await repo.dismissPayment(capture);
+    }
+    await _readHeld(repo, epoch);
+  }
+
+  Future<void> checkTracking() async {
+    final repo = _repository;
+    if (checking || repo == null || !_storageReady || _disposed) return;
+    final epoch = _epoch;
+    final user = repo.userId;
+    checking = true;
+    try {
+      await _readHeld(repo, epoch);
+      if (!_current(epoch, user)) return;
+      final permission = await _notificationBridge.isPermissionGranted();
+      if (!_current(epoch, user)) return;
+      _hasNotificationPermission = permission;
+      if (permission && _nativeReady) _notificationBridge.startListening();
+      await _notificationBridge.retry();
+      if (!_current(epoch, user)) return;
+      final connected =
+          permission && _nativeReady && await _notificationBridge.connected();
+      if (!_current(epoch, user)) return;
+      listenerConnected = connected;
+      final stored = await SecureSessionStorage.storage.read(
+        key: _smsKey(user),
+      );
+      if (!_current(epoch, user)) return;
+      final since = _since = int.tryParse(stored ?? '');
+      trackingIssue = _notificationBridge.retryNeeded
+          ? 'An alert could not be saved. Another attempt is scheduled.'
+          : null;
+      if (since != null) {
+        final start = DateTime.now().millisecondsSinceEpoch;
+        final scan = await TransactionSmsInbox.scan(since: since);
+        if (!_current(epoch, user)) return;
+        if (scan == null) {
+          trackingIssue =
+              'SMS access is off. Re-enable fallback to grant access.';
+          return;
+        }
+        final messages = scan.messages.reversed.toList();
+        if (messages.isNotEmpty) {
+          final result = await repo.capturePayments(
+            [
+              for (final m in messages)
+                (
+                  expense: _capturedExpense(m.payment, m.date, fromSms: true),
+                  eventId: m.eventId,
+                  referenceKey: m.referenceKey,
+                  allowPossibleDuplicate: false,
+                ),
+            ],
+            automatic: true,
+            uncertain: {
+              for (final m in messages)
+                if (!m.isBankDebit) m.eventId,
+            },
+          );
+          if (!_current(epoch, user)) return;
+          if (result.addedIds.isNotEmpty) {
+            _publish(result.state);
+            unawaited(syncPendingChanges());
+          }
+          await _readHeld(repo, epoch);
+          if (!_current(epoch, user)) return;
+          lastCapture =
+              '${result.addedIds.length} new SMS payments · others matched or held for review';
+        }
+        if (scan.limitReached ||
+            start - since > const Duration(days: 30).inMilliseconds) {
+          trackingIssue = 'Scan limit reached. Review older messages manually.';
+        }
+        // Overlap consecutive scans so a delayed inbox write is not lost.
+        final next = start - const Duration(minutes: 5).inMilliseconds;
+        if (next > since) {
+          await SecureSessionStorage.storage.write(
+            key: _smsKey(user),
+            value: next.toString(),
+          );
+          if (!_current(epoch, user)) return;
+          _since = next;
+        }
+      }
+      lastCheck = DateTime.now();
+    } catch (_) {
+      if (_current(epoch, user))
+        trackingIssue = 'Check incomplete. Saved alerts will retry.';
+    } finally {
+      if (_current(epoch, user)) {
+        checking = false;
+        notifyListeners();
+      }
+    }
+  }
+
   int _attentionCount = 0;
   int get attentionCount => _attentionCount;
   Future<List<({String label, String status, DateTime queuedAt})>>
@@ -78,7 +238,10 @@ class ExpenseProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(syncPendingChanges());
+    if (state == AppLifecycleState.resumed) {
+      unawaited(syncPendingChanges());
+      unawaited(checkTracking());
+    }
   }
 
   final ExpenseService _service = ExpenseService();
@@ -175,10 +338,12 @@ class ExpenseProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   ExpenseProvider() {
     WidgetsBinding.instance.addObserver(this);
-    _retryTimer = Timer.periodic(
-      const Duration(seconds: 15),
-      (_) => unawaited(syncPendingChanges()),
-    );
+    _retryTimer = Timer.periodic(const Duration(seconds: 15), (timer) {
+      unawaited(syncPendingChanges());
+      if (timer.tick % 4 == 0 &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed)
+        unawaited(checkTracking());
+    });
     _initNotificationListener();
     if (SupabaseService.client.auth.currentUser != null) loadData();
     _authSubscription = SupabaseService.client.auth.onAuthStateChange.listen((
@@ -195,6 +360,13 @@ class ExpenseProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   void reset() {
     _epoch++;
+    _since = null;
+    heldPayments = const [];
+    checking = false;
+    listenerConnected = false;
+    lastCheck = null;
+    trackingIssue = null;
+    lastCapture = 'No alerts processed this session';
     if (_plan != null) unawaited(PushNotificationService.clearBills());
     _plan = null;
     _nativeReady = false;
@@ -248,20 +420,50 @@ class ExpenseProvider extends ChangeNotifier with WidgetsBindingObserver {
         !parsed.amount.isFinite ||
         parsed.amount >= 1000000000) {
       await repository.capture(null, eventId);
+      if (_current(epoch, repository.userId)) {
+        lastCapture = parsed?.isIncome == true
+            ? 'Skipped incoming payment'
+            : 'Skipped unsupported or unconfirmed alert';
+        notifyListeners();
+      }
       return;
     }
 
     final expense = _capturedExpense(parsed, occurredAt);
-    final result = await repository.capturePayments([
-      (
-        expense: expense,
-        eventId: eventId,
-        referenceKey: TransactionMessage.referenceFor(parsed.rawText),
-        allowPossibleDuplicate: false,
-      ),
-    ]);
-    if (!_current(epoch, repository.userId) || result.addedIds.isEmpty) return;
-    _lastAutoTransaction = parsed;
+    final result = await repository.capturePayments(
+      [
+        (
+          expense: expense,
+          eventId: eventId,
+          referenceKey: TransactionMessage.referenceFor(parsed.rawText),
+          allowPossibleDuplicate: false,
+        ),
+      ],
+      automatic: true,
+      uncertain: parsed.merchant == 'Unknown' ? {eventId} : const {},
+    );
+    if (!_current(epoch, repository.userId)) return;
+    if (result.addedIds.isEmpty) {
+      await _readHeld(repository, epoch);
+      if (!_current(epoch, repository.userId)) return;
+      final ref = TransactionMessage.referenceFor(parsed.rawText);
+      lastCapture =
+          heldPayments.any(
+            (c) =>
+                c.eventId == eventId || (ref != null && ref == c.referenceKey),
+          )
+          ? 'Held for review · unclear payee or possible duplicate'
+          : 'Skipped a previously handled payment';
+      notifyListeners();
+      return;
+    }
+    lastCapture = 'Payment saved from notification';
+    _lastAutoTransaction = ParsedTransaction(
+      amount: parsed.amount,
+      merchant: parsed.merchant,
+      rawText: '',
+      suggestedCategory: parsed.suggestedCategory,
+    );
     _publish(result.state);
     unawaited(syncPendingChanges());
   }
@@ -296,9 +498,15 @@ class ExpenseProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   bool isPossibleSmsDuplicate(TransactionMessage message) {
     final candidate = _capturedExpense(message.payment, message.date, id: '');
-    return _expenses.any(
-      (expense) => TransactionMessage.matchesNearby(expense, candidate),
-    );
+    return heldPayments.any(
+          (c) =>
+              c.eventId == message.eventId ||
+              (message.referenceKey != null &&
+                  message.referenceKey == c.referenceKey),
+        ) ||
+        _expenses.any(
+          (expense) => TransactionMessage.matchesNearby(expense, candidate),
+        );
   }
 
   Future<int> importTransactionSms(
@@ -327,6 +535,7 @@ class ExpenseProvider extends ChangeNotifier with WidgetsBindingObserver {
       _publish(result.state);
       unawaited(syncPendingChanges());
     }
+    unawaited(checkTracking());
     return result.addedIds.length;
   }
 
@@ -457,6 +666,7 @@ class ExpenseProvider extends ChangeNotifier with WidgetsBindingObserver {
       }
       await syncPendingChanges();
       if (!_current(epoch, userId)) return;
+      unawaited(checkTracking());
       final generation = repository.generation;
       try {
         final remote = await _service.getExpenses(expectedUserId: userId);
@@ -515,7 +725,7 @@ class ExpenseProvider extends ChangeNotifier with WidgetsBindingObserver {
     unawaited(syncPendingChanges());
   }
 
-  Future<void> addExpense({
+  Future<Expense> addExpense({
     required String title,
     required double amount,
     required ExpenseCategory category,
@@ -525,22 +735,22 @@ class ExpenseProvider extends ChangeNotifier with WidgetsBindingObserver {
     String? merchant,
     ExpenseSource source = ExpenseSource.manual,
     ExpenseReviewStatus reviewStatus = ExpenseReviewStatus.confirmed,
-  }) => _commit(
-    (repository) => repository.save(
-      Expense(
-        id: _uuid.v4(),
-        title: title,
-        amount: amount,
-        category: category,
-        date: date,
-        notes: notes,
-        customCategoryId: customCategoryId,
-        merchant: merchant,
-        source: source,
-        reviewStatus: reviewStatus,
-      ),
-    ),
-  );
+  }) async {
+    final saved = Expense(
+      id: _uuid.v4(),
+      title: title,
+      amount: amount,
+      category: category,
+      date: date,
+      notes: notes,
+      customCategoryId: customCategoryId,
+      merchant: merchant,
+      source: source,
+      reviewStatus: reviewStatus,
+    );
+    await _commit((repository) => repository.save(saved));
+    return saved;
+  }
 
   Future<void> updateExpense(Expense updated) =>
       _commit((repository) => repository.save(updated));

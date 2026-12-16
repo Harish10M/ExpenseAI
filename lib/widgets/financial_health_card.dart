@@ -132,7 +132,7 @@ class _FinancialHealthCardState extends State<FinancialHealthCard>
           decoration: BoxDecoration(
             color: cs.surface,
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: cs.outline.withOpacity(0.15)),
+            border: Border.all(color: cs.outline.withAlpha(38)),
           ),
           child: Row(
             children: [
@@ -152,7 +152,7 @@ class _FinancialHealthCardState extends State<FinancialHealthCard>
                           painter: _RingPainter(
                             progress: _anim.value * score / 100,
                             color: color,
-                            bg: cs.onSurface.withOpacity(0.08),
+                            bg: cs.onSurface.withAlpha(20),
                           ),
                         ),
                         Column(
@@ -166,7 +166,7 @@ class _FinancialHealthCardState extends State<FinancialHealthCard>
                                     height: 1)),
                             Text('/100',
                                 style: TextStyle(
-                                    color: cs.onSurface.withOpacity(0.35),
+                                    color: cs.onSurface.withAlpha(89),
                                     fontSize: 10)),
                           ],
                         ),
@@ -182,7 +182,7 @@ class _FinancialHealthCardState extends State<FinancialHealthCard>
                   children: [
                     Text('FINANCIAL HEALTH',
                         style: TextStyle(
-                            color: cs.onSurface.withOpacity(0.45),
+                            color: cs.onSurface.withAlpha(115),
                             fontSize: 10,
                             fontWeight: FontWeight.w600,
                             letterSpacing: 1.2)),
@@ -196,7 +196,7 @@ class _FinancialHealthCardState extends State<FinancialHealthCard>
                     Text(
                       _desc(score),
                       style: TextStyle(
-                          color: cs.onSurface.withOpacity(0.5),
+                          color: cs.onSurface.withAlpha(128),
                           fontSize: 12,
                           height: 1.4),
                     ),
@@ -259,7 +259,7 @@ class _RingPainter extends CustomPainter {
           ..shader = SweepGradient(
             startAngle: start,
             endAngle: start + 2 * math.pi * progress,
-            colors: [color.withOpacity(0.5), color],
+            colors: [color.withAlpha(128), color],
             tileMode: TileMode.clamp,
           ).createShader(Rect.fromCircle(center: center, radius: radius))
           ..style = PaintingStyle.stroke

@@ -9,6 +9,10 @@ buildscript {
     }
 }
 
+plugins {
+    id("com.android.application") apply false
+}
+
 allprojects {
     repositories {
         google()
@@ -27,6 +31,12 @@ subprojects {
     project.layout.buildDirectory.value(newSubprojectBuildDir)
 }
 subprojects {
+    pluginManager.withPlugin("com.android.library") {
+        // Some older Flutter libraries target API 33 despite newer transitive dependencies.
+        extensions.getByType<com.android.build.api.variant.LibraryAndroidComponentsExtension>().finalizeDsl {
+            if ((it.compileSdk ?: 0) < 36) it.compileSdk = 36
+        }
+    }
     project.evaluationDependsOn(":app")
 }
 

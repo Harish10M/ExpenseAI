@@ -13,13 +13,19 @@ class ExpenseSyncOperation {
     required this.expenseId,
     required this.queuedAt,
     this.expense,
-  });
+    Map<String, dynamic>? savedPayload,
+  }) : _savedPayload = savedPayload;
 
   final String id;
   final ExpenseSyncOperationType type;
   final String expenseId;
   final DateTime queuedAt;
   final Expense? expense;
+  final Map<String, dynamic>? _savedPayload;
+
+  // Retried operation IDs must send the same JSON as their original attempt.
+  Map<String, dynamic>? get expensePayload =>
+      _savedPayload ?? expense?.toJson();
 
   factory ExpenseSyncOperation.fromJson(Map<String, dynamic> json) {
     final expenseJson = json['expense'];
@@ -31,18 +37,21 @@ class ExpenseSyncOperation {
       expense: expenseJson is Map
           ? Expense.fromJson(Map<String, dynamic>.from(expenseJson))
           : null,
+      savedPayload: expenseJson is Map
+          ? Map<String, dynamic>.unmodifiable(expenseJson)
+          : null,
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'type': type.name,
-        'expense_id': expenseId,
-        'queued_at': queuedAt.toIso8601String(),
-        'expense': expense?.toJson(),
-      };
+    'id': id,
+    'type': type.name,
+    'expense_id': expenseId,
+    'queued_at': queuedAt.toIso8601String(),
+    'expense': expensePayload,
+  };
 }
-
+
 class ExpenseLocalState {
   const ExpenseLocalState({
     required this.expenses,

@@ -25,10 +25,10 @@ class EMIScreen extends StatelessWidget {
             decoration: BoxDecoration(
               color: cs.surface,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: cs.outline.withOpacity(0.4)),
+              border: Border.all(color: cs.outline.withAlpha(102)),
             ),
             child: Icon(Icons.arrow_back_ios_new_rounded,
-                color: cs.onSurface.withOpacity(0.6), size: 14),
+                color: cs.onSurface.withAlpha(153), size: 14),
           ),
           onPressed: () => Navigator.pop(context),
         ),
@@ -118,7 +118,7 @@ class EMIScreen extends StatelessWidget {
       padding: const EdgeInsets.only(left: 2, bottom: 8, top: 4),
       child: Text(title.toUpperCase(),
           style: TextStyle(
-              color: cs.onSurface.withOpacity(0.4),
+              color: cs.onSurface.withAlpha(102),
               fontSize: 11,
               fontWeight: FontWeight.w700,
               letterSpacing: 1.2)),
@@ -148,7 +148,7 @@ class EMIScreen extends StatelessWidget {
               style: TextStyle(
                   color: cs.onSurface, fontWeight: FontWeight.w700)),
           content: Text('Remove "${emi.name}" from your EMI tracker?',
-              style: TextStyle(color: cs.onSurface.withOpacity(0.6))),
+              style: TextStyle(color: cs.onSurface.withAlpha(153))),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
@@ -240,7 +240,7 @@ class _EmiCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: cs.surface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: cs.outline.withOpacity(0.15)),
+        border: Border.all(color: cs.outline.withAlpha(38)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -251,7 +251,7 @@ class _EmiCard extends StatelessWidget {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color: color.withOpacity(0.1),
+                  color: color.withAlpha(26),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(Icons.account_balance_rounded,
@@ -270,7 +270,7 @@ class _EmiCard extends StatelessWidget {
                     if (emi.lender != null)
                       Text(emi.lender!,
                           style: TextStyle(
-                              color: cs.onSurface.withOpacity(0.5),
+                              color: cs.onSurface.withAlpha(128),
                               fontSize: 12)),
                   ],
                 ),
@@ -285,7 +285,7 @@ class _EmiCard extends StatelessWidget {
                           fontWeight: FontWeight.w800)),
                   Text('/month',
                       style: TextStyle(
-                          color: cs.onSurface.withOpacity(0.4),
+                          color: cs.onSurface.withAlpha(102),
                           fontSize: 11)),
                 ],
               ),
@@ -299,7 +299,7 @@ class _EmiCard extends StatelessWidget {
             child: LinearProgressIndicator(
               value: emi.progressPercent,
               minHeight: 6,
-              backgroundColor: color.withOpacity(0.1),
+              backgroundColor: color.withAlpha(26),
               valueColor: AlwaysStoppedAnimation<Color>(color),
             ),
           ),
@@ -310,7 +310,7 @@ class _EmiCard extends StatelessWidget {
             children: [
               Text('${emi.paidMonths}/${emi.totalMonths} months paid',
                   style: TextStyle(
-                      color: cs.onSurface.withOpacity(0.5), fontSize: 12)),
+                      color: cs.onSurface.withAlpha(128), fontSize: 12)),
               Text(
                 isCompleted
                     ? 'Fully Paid'
@@ -328,7 +328,7 @@ class _EmiCard extends StatelessWidget {
             Text(
               'Remaining: $currency${emi.remainingAmount.toStringAsFixed(0)} • Ends ${DateFormat('MMM yyyy').format(emi.endDate)}',
               style: TextStyle(
-                  color: cs.onSurface.withOpacity(0.4), fontSize: 11),
+                  color: cs.onSurface.withAlpha(102), fontSize: 11),
             ),
           ],
 
@@ -344,7 +344,7 @@ class _EmiCard extends StatelessWidget {
                     child: Container(
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       decoration: BoxDecoration(
-                        color: color.withOpacity(0.1),
+                        color: color.withAlpha(26),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Center(
@@ -365,7 +365,7 @@ class _EmiCard extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(
                       horizontal: 14, vertical: 8),
                   decoration: BoxDecoration(
-                    color: AppColors.accent.withOpacity(0.1),
+                    color: AppColors.accent.withAlpha(26),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Icon(Icons.delete_outline_rounded,
@@ -462,7 +462,7 @@ class _AddEmiSheetState extends State<_AddEmiSheet> {
                     width: 40,
                     height: 4,
                     decoration: BoxDecoration(
-                        color: cs.outline.withOpacity(0.4),
+                        color: cs.outline.withAlpha(102),
                         borderRadius: BorderRadius.circular(2)))),
             const SizedBox(height: 16),
             Text('Add EMI',
@@ -493,7 +493,7 @@ class _AddEmiSheetState extends State<_AddEmiSheet> {
             const SizedBox(height: 12),
             Text('Start date',
                 style: TextStyle(
-                    color: cs.onSurface.withOpacity(0.6),
+                    color: cs.onSurface.withAlpha(153),
                     fontSize: 13,
                     fontWeight: FontWeight.w600)),
             const SizedBox(height: 6),
@@ -511,14 +511,14 @@ class _AddEmiSheetState extends State<_AddEmiSheet> {
                 padding: const EdgeInsets.symmetric(
                     horizontal: 14, vertical: 12),
                 decoration: BoxDecoration(
-                  color: cs.onSurface.withOpacity(0.05),
+                  color: cs.onSurface.withAlpha(13),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Row(
                   children: [
                     Icon(Icons.calendar_today_rounded,
                         size: 16,
-                        color: cs.onSurface.withOpacity(0.5)),
+                        color: cs.onSurface.withAlpha(128)),
                     const SizedBox(width: 8),
                     Text(
                       DateFormat('d MMMM yyyy').format(_startDate),
@@ -581,7 +581,7 @@ class _EmiTextField extends StatelessWidget {
       children: [
         Text(label,
             style: TextStyle(
-                color: cs.onSurface.withOpacity(0.6),
+                color: cs.onSurface.withAlpha(153),
                 fontSize: 13,
                 fontWeight: FontWeight.w600)),
         const SizedBox(height: 6),
@@ -591,9 +591,9 @@ class _EmiTextField extends StatelessWidget {
           style: TextStyle(color: cs.onSurface, fontSize: 15),
           decoration: InputDecoration(
             hintText: hint,
-            hintStyle: TextStyle(color: cs.onSurface.withOpacity(0.3)),
+            hintStyle: TextStyle(color: cs.onSurface.withAlpha(77)),
             filled: true,
-            fillColor: cs.onSurface.withOpacity(0.05),
+            fillColor: cs.onSurface.withAlpha(13),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
               borderSide: BorderSide.none,
@@ -620,7 +620,7 @@ class _EmptyState extends StatelessWidget {
         children: [
           const SizedBox(height: 40),
           Icon(Icons.account_balance_rounded,
-              size: 48, color: cs.onSurface.withOpacity(0.2)),
+              size: 48, color: cs.onSurface.withAlpha(51)),
           const SizedBox(height: 16),
           Text('No EMIs tracked',
               style: TextStyle(
@@ -629,7 +629,7 @@ class _EmptyState extends StatelessWidget {
           Text('Add your active loans and track\npayment progress.',
               textAlign: TextAlign.center,
               style: TextStyle(
-                  color: cs.onSurface.withOpacity(0.5), fontSize: 13)),
+                  color: cs.onSurface.withAlpha(128), fontSize: 13)),
           const SizedBox(height: 20),
           ElevatedButton.icon(
             onPressed: onAdd,

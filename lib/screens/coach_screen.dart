@@ -236,7 +236,7 @@ class _CoachScreenState extends State<CoachScreen> {
         borderRadius: BorderRadius.circular(28),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primaryStart.withOpacity(0.3),
+            color: AppColors.primaryStart.withAlpha(77),
             blurRadius: 20,
             offset: const Offset(0, 10),
           ),
@@ -251,7 +251,7 @@ class _CoachScreenState extends State<CoachScreen> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.2),
+                  color: Colors.white.withAlpha(51),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
@@ -259,7 +259,7 @@ class _CoachScreenState extends State<CoachScreen> {
                   style: TextStyle(
                     fontSize: 9,
                     fontWeight: FontWeight.w800,
-                    color: Colors.white.withOpacity(0.95),
+                    color: Colors.white.withAlpha(242),
                     letterSpacing: 1,
                   ),
                 ),
@@ -270,10 +270,10 @@ class _CoachScreenState extends State<CoachScreen> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
-                        color: confidenceColor.withOpacity(0.25),
+                        color: confidenceColor.withAlpha(64),
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(
-                          color: confidenceColor.withOpacity(0.5),
+                          color: confidenceColor.withAlpha(128),
                           width: 0.8,
                         ),
                       ),
@@ -328,7 +328,7 @@ class _CoachScreenState extends State<CoachScreen> {
                 'Target: ',
                 style: TextStyle(
                   fontSize: 12,
-                  color: Colors.white.withOpacity(0.8),
+                  color: Colors.white.withAlpha(204),
                   fontWeight: FontWeight.w500,
                 ),
               ),
@@ -387,7 +387,7 @@ class _CoachScreenState extends State<CoachScreen> {
         borderRadius: BorderRadius.circular(24),
         boxShadow: [
           BoxShadow(
-            color: AppColors.error.withOpacity(0.16),
+            color: AppColors.error.withAlpha(41),
             blurRadius: 12,
             offset: const Offset(0, 6),
           ),

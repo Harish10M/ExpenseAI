@@ -1,4 +1,10 @@
+import 'dart:async';
 import '../utils/motion.dart';
+import '../widgets/money_form.dart';
+import '../widgets/expense_card.dart';
+import '../utils/transitions.dart';
+import 'allocation_screen.dart';
+import 'edit_expense_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -34,6 +40,8 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   bool _lastExpenseCategoryChosen = false;
   bool _details = false;
   bool _saving = false;
+  bool _waiting = false;
+  bool _retry = false;
   bool _scanning = false;
   bool _receipt = false;
   bool _allowPop = false;
@@ -250,22 +258,31 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
 
   Future<void> _save() async {
     if (_saving || _scanning) return;
-    final amount = double.tryParse(_amount.text.trim());
-    if (amount == null || !amount.isFinite || amount <= 0) {
-      setState(() => _error = 'Enter an amount greater than zero.');
+    final amount = paise(_amount.text, decimalComma: true);
+    if (amount == null || amount <= 0) {
+      setState(
+        () => _error = amount == null && _amount.text.trim().isNotEmpty
+            ? 'Check the amount. Use up to two decimal places.'
+            : 'Enter an amount greater than zero.',
+      );
       _amountFocus.requestFocus();
       return;
     }
     setState(() {
       _saving = true;
+      _retry = false;
       _error = null;
     });
+    final timer = Timer(const Duration(milliseconds: 150), () {
+      if (mounted && _saving && !_allowPop) setState(() => _waiting = true);
+    });
     try {
-      await context.read<ExpenseProvider>().addExpense(
+      final data = context.read<ExpenseProvider>();
+      final saved = await data.addExpense(
         title: _merchant.text.trim().isEmpty
             ? _category.label
             : _merchant.text.trim(),
-        amount: amount,
+        amount: amount / 100,
         category: _category,
         date: _date,
         merchant: _merchant.text.trim().isEmpty ? null : _merchant.text.trim(),
@@ -275,16 +292,35 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       if (!mounted) return;
       HapticFeedback.lightImpact();
       final messenger = ScaffoldMessenger.of(context);
+      final navigator = Navigator.of(context);
+      final income = saved.category == ExpenseCategory.income;
       setState(() => _allowPop = true);
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) Navigator.pop(context);
+        if (mounted) {
+          Navigator.pop(context);
+          highlightPayment(saved.id);
+        }
       });
+      messenger.hideCurrentSnackBar();
       messenger.showSnackBar(
         SnackBar(
-          content: SavedMessage(
-            _category == ExpenseCategory.income
-                ? 'Income saved'
-                : 'Expense saved',
+          content: SavedMessage(income ? 'Income saved' : 'Expense saved'),
+          action: SnackBarAction(
+            label: income ? 'View payment' : 'Split',
+            onPressed: () {
+              if (!navigator.mounted) return;
+              final current = data.expenses
+                  .where((e) => e.id == saved.id)
+                  .firstOrNull;
+              if (current == null) return;
+              navigator.push(
+                sharedAxisRoute(
+                  income
+                      ? EditExpenseScreen(expense: current)
+                      : AllocationScreen(current),
+                ),
+              );
+            },
           ),
         ),
       );
@@ -292,8 +328,12 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       if (mounted)
         setState(() {
           _saving = false;
+          _waiting = false;
+          _retry = true;
           _error = 'Could not save. Your entry is still here; please retry.';
         });
+    } finally {
+      timer.cancel();
     }
   }
 
@@ -358,28 +398,34 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                     Expanded(
                       child: Align(
                         alignment: Alignment.centerLeft,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: SegmentedButton<bool>(
-                            showSelectedIcon: false,
-                            style: SegmentedButton.styleFrom(
-                              selectedBackgroundColor: cs.primary,
-                              selectedForegroundColor: cs.onPrimary,
-                              foregroundColor: cs.onSurface,
-                              side: BorderSide(color: cs.outlineVariant),
-                            ),
-                            segments: const [
-                              ButtonSegment(
-                                value: false,
-                                label: Text('Expense'),
-                              ),
-                              ButtonSegment(value: true, label: Text('Income')),
-                            ],
-                            selected: {income},
-                            onSelectionChanged: _saving || _scanning
-                                ? null
-                                : (v) => _setIncome(v.first),
+                        child: SegmentedButton<bool>(
+                          showSelectedIcon: false,
+                          style: SegmentedButton.styleFrom(
+                            selectedBackgroundColor: cs.primary,
+                            selectedForegroundColor: cs.onPrimary,
+                            foregroundColor: cs.onSurface,
+                            side: BorderSide(color: cs.outlineVariant),
                           ),
+                          segments: const [
+                            ButtonSegment(
+                              value: false,
+                              label: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text('Expense'),
+                              ),
+                            ),
+                            ButtonSegment(
+                              value: true,
+                              label: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text('Income'),
+                              ),
+                            ),
+                          ],
+                          selected: {income},
+                          onSelectionChanged: _saving || _scanning
+                              ? null
+                              : (v) => _setIncome(v.first),
                         ),
                       ),
                     ),
@@ -414,19 +460,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                         onChanged: (_) {
                           if (_error != null) setState(() => _error = null);
                         },
-                        inputFormatters: [
-                          TextInputFormatter.withFunction((oldValue, newValue) {
-                            final normalized = newValue.text.replaceAll(
-                              ',',
-                              '.',
-                            );
-                            return RegExp(
-                                  r'^\d{0,10}(\.\d{0,2})?$',
-                                ).hasMatch(normalized)
-                                ? newValue.copyWith(text: normalized)
-                                : oldValue;
-                          }),
-                        ],
+                        readOnly: _saving,
                         style: TextStyle(
                           fontSize: 50,
                           fontWeight: FontWeight.w500,
@@ -451,6 +485,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                       TextField(
                         key: const ValueKey('entry-merchant'),
                         controller: _merchant,
+                        readOnly: _saving,
                         focusNode: _merchantFocus,
                         onChanged: _merchantChanged,
                         textInputAction: TextInputAction.done,
@@ -488,7 +523,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                             label: Text(
                               '${!_categoryChosen && !income && _category != ExpenseCategory.uncategorized ? 'Suggested: ' : ''}${_category.label}',
                             ),
-                            onPressed: income ? null : _pickCategory,
+                            onPressed: income || _saving ? null : _pickCategory,
                           ),
                           TextButton(
                             style: TextButton.styleFrom(
@@ -541,6 +576,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                                     TextField(
                                       key: const ValueKey('entry-notes'),
                                       controller: _notes,
+                                      readOnly: _saving,
                                       minLines: 2,
                                       maxLines: 4,
                                       decoration: const InputDecoration(
@@ -579,27 +615,31 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                child: FilledButton(
-                  onPressed: _saving || _scanning ? null : _save,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: cs.primary,
-                    foregroundColor: cs.onPrimary,
-                    disabledBackgroundColor: cs.surfaceContainerHighest,
-                    disabledForegroundColor: cs.onSurfaceVariant,
-                    minimumSize: const Size(double.infinity, 54),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
+                child: PressFeedback(
+                  child: FilledButton(
+                    onPressed: _saving || _scanning ? null : _save,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: cs.primary,
+                      foregroundColor: cs.onPrimary,
+                      disabledBackgroundColor: cs.surfaceContainerHighest,
+                      disabledForegroundColor: cs.onSurfaceVariant,
+                      minimumSize: const Size(double.infinity, 54),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
                     ),
-                  ),
-                  child: AnimatedSwitcher(
-                    duration: _motion,
-                    child: Text(
-                      _scanning
-                          ? 'Reading receipt…'
-                          : _saving
-                          ? 'Saving…'
-                          : (income ? 'Save income' : 'Save expense'),
-                      key: ValueKey((_saving, income)),
+                    child: AnimatedSwitcher(
+                      duration: _motion,
+                      child: Text(
+                        _scanning
+                            ? 'Reading receipt…'
+                            : _waiting
+                            ? 'Saving…'
+                            : _retry
+                            ? 'Retry'
+                            : (income ? 'Save income' : 'Save expense'),
+                        key: ValueKey((_waiting, income, _retry)),
+                      ),
                     ),
                   ),
                 ),

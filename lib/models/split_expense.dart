@@ -1,6 +1,5 @@
 // ── filename: lib/models/split_expense.dart ──
 import 'package:uuid/uuid.dart';
-import 'split_member.dart';
 
 enum SplitStatus { pending, partiallyPaid, settled }
 

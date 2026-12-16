@@ -26,15 +26,57 @@ for (const name of ['20260906000100_trust_sync.sql','20260906000200_ai_quota.sql
   await db.exec(await readFile(new URL('../supabase/migrations/'+name,import.meta.url),'utf8'));
 }
 await db.exec(`set role authenticated; set request.jwt.claim.sub='00000000-0000-0000-0000-000000000001';`);
+const migration = await readFile(new URL('../supabase/migrations/20261216000100_expense_time.sql',import.meta.url),'utf8');
+const legacyPayload={title:'Fuel',amount:100,category:'food',date:'2026-12-16T14:37:00.000',source:'notification',review_status:'confirmed'};
+const owner='00000000-0000-0000-0000-000000000001';
+const another='00000000-0000-0000-0000-000000000002';
+const fixtureId=n=>('30000000-0000-0000-0000-'+String(n).padStart(12,'0'));
+const fixtureOp=n=>('40000000-0000-0000-0000-'+String(n).padStart(12,'0'));
+const legacyApply=(n,data,rev=0,operation=n)=>db.query(
+ 'select public.apply_expense_operation_v2($1::uuid,$2::uuid,$3::bigint,$4::text,$5::jsonb) as result',
+ [fixtureOp(operation),fixtureId(n),rev,'upsert',JSON.stringify(data)]);
+for (const [n,date] of [[1,legacyPayload.date],[2,'2026-12-16T00:00:00.000'],[3,'2026-12-16'],[4,legacyPayload.date],[5,legacyPayload.date],[6,legacyPayload.date],[7,legacyPayload.date],[8,legacyPayload.date],[9,legacyPayload.date]]) {
+  await legacyApply(n,{...legacyPayload,date});
+}
+await legacyApply(4,{...legacyPayload,date:'2026-12-16'},1,104);
+await db.exec('reset role');
+await db.query('update public.transaction_receipts set user_id=$1 where entity_id=$2',[another,fixtureId(5)]);
+await db.query("update public.transaction_receipts set request=jsonb_set(request,'{payload,date}',to_jsonb('2026-12-15T14:37:00'::text)) where entity_id=$1",[fixtureId(6)]);
+await db.query("insert into public.transaction_receipts (operation_id,user_id,entity_id,revision,request) select $1,user_id,entity_id,revision,request from public.transaction_receipts where entity_id=$2",[fixtureOp(107),fixtureId(7)]);
+await db.query("update public.transactions set deleted_at=now() where id=$1",[fixtureId(8)]);
+await db.query("update public.transaction_receipts set entity_id=$1 where entity_id=$2",[fixtureId(109),fixtureId(9)]);
+await db.exec(migration);
+await db.exec("set role authenticated; set request.jwt.claim.sub='"+owner+"'; set time zone 'Pacific/Kiritimati'");
+const fixtureClock=async n=>(await db.query("select date::text as day,expense_time::text as clock from transactions where id=$1",[fixtureId(n)])).rows[0];
+assert.deepEqual(await fixtureClock(1),{day:'2026-12-16',clock:'14:37:00'});
+for (const n of [2,3,4,5,6,7,8,9]) assert.equal((await fixtureClock(n)).clock,null);
+assert.equal((await legacyApply(1,legacyPayload)).rows[0].result.revision,1);
+assert.equal((await db.query("select count(*)::int as n from transactions where id=$1",[fixtureId(1)])).rows[0].n,1);
+await assert.rejects(legacyApply(1,{...legacyPayload,expense_time:null}),/operation_mismatch/);
+assert.equal((await legacyApply(2,{...legacyPayload,date:'2026-12-16T00:00:00.000'})).rows[0].result.revision,1);
+assert.equal((await fixtureClock(2)).clock,null);
+await legacyApply(1,{...legacyPayload,date:'2026-12-16T23:55:00-05:00'},1,101);
+await legacyApply(1,legacyPayload);
+assert.deepEqual(await fixtureClock(1),{day:'2026-12-16',clock:'23:55:00'});
+await legacyApply(1,{...legacyPayload,date:'2026-12-17T00:00:00.000'},2,102);
+assert.deepEqual(await fixtureClock(1),{day:'2026-12-17',clock:'00:00:00'});
+await legacyApply(1,{...legacyPayload,date:'2026-12-17',notes:'Note only'},3,103);
+assert.equal((await fixtureClock(1)).clock,null);
+await db.exec('reset role');
+await db.query('delete from public.transaction_receipts where entity_id in (select id from transactions where title=$1) or entity_id=$2',['Fuel',fixtureId(109)]);
+await db.exec("delete from public.transaction_heads where entity_id in (select id from transactions where title='Fuel'); delete from public.transactions where title='Fuel'");
+await db.exec("set role authenticated; set request.jwt.claim.sub='"+owner+"'");
 const id='10000000-0000-0000-0000-000000000001';
 const op='20000000-0000-0000-0000-000000000001';
-const payload={title:'Lunch',amount:250,category:'food',date:'2026-09-05',source:'manual',review_status:'confirmed'};
+const payload={title:'Lunch',amount:250,category:'food',date:'2026-09-05T14:37:00.000',source:'manual',review_status:'confirmed'};
 const apply=(operation,revision,kind,data=payload)=>db.query(
  'select public.apply_expense_operation_v2($1::uuid,$2::uuid,$3::bigint,$4::text,$5::jsonb) as result',
  [operation,id,revision,kind,JSON.stringify(data)]);
 assert.equal((await apply(op,0,'upsert')).rows[0].result.revision,1);
 assert.equal((await apply(op,0,'upsert')).rows[0].result.revision,1);
 assert.equal((await db.query('select count(*)::int as n from transactions')).rows[0].n,1);
+const clock=async()=> (await db.query("select to_jsonb(t)->>'expense_time' as clock from transactions t")).rows[0].clock;
+assert.equal(await clock(),'14:37:00');
 await assert.rejects(apply(op,0,'upsert',{...payload,amount:300}));
 await assert.rejects(apply('20000000-0000-0000-0000-000000000002',0,'upsert'));
 await db.exec(`set request.jwt.claim.sub='00000000-0000-0000-0000-000000000002'`);
@@ -61,4 +103,4 @@ await settle(7025);
 await assert.rejects(settle(7025));
 assert.equal((await db.query("select count(*)::int as n from group_expenses where status='settled'")).rows[0].n,2);
 await db.close();
-console.log('Backend checks passed: replay, payload mismatch, conflicts, RLS, ownership, tombstones, direct-write rejection and quota.');
+console.log('Backend checks passed: replay, payload mismatch, conflicts, RLS, ownership, tombstones, expense time recovery and edits, direct-write rejection and quota.');

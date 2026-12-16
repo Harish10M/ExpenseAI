@@ -173,12 +173,12 @@ class _SignupScreenState extends State<SignupScreen>
               color: Theme.of(context).colorScheme.surface,
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
-                color: Theme.of(context).colorScheme.outline.withOpacity(0.5),
+                color: Theme.of(context).colorScheme.outline.withAlpha(128),
               ),
             ),
             child: Icon(
               Icons.arrow_back_ios_new_rounded,
-              color: Theme.of(context).colorScheme.onSurface.withOpacity(0.6),
+              color: Theme.of(context).colorScheme.onSurface.withAlpha(153),
               size: 14,
             ),
           ),
@@ -223,7 +223,7 @@ class _SignupScreenState extends State<SignupScreen>
                             style: TextStyle(
                               color: Theme.of(
                                 context,
-                              ).colorScheme.onSurface.withOpacity(0.5),
+                              ).colorScheme.onSurface.withAlpha(128),
                               fontSize: 15,
                             ),
                           ),
@@ -435,7 +435,7 @@ class _SignupScreenState extends State<SignupScreen>
                             style: TextStyle(
                               color: Theme.of(
                                 context,
-                              ).colorScheme.onSurface.withOpacity(0.5),
+                              ).colorScheme.onSurface.withAlpha(128),
                               fontSize: 14,
                             ),
                           ),
@@ -466,7 +466,7 @@ class _SignupScreenState extends State<SignupScreen>
   Widget _buildLabel(String text) => Text(
     text,
     style: TextStyle(
-      color: Theme.of(context).colorScheme.onSurface.withOpacity(0.55),
+      color: Theme.of(context).colorScheme.onSurface.withAlpha(140),
       fontSize: 13,
       fontWeight: FontWeight.w600,
       letterSpacing: 0.3,
@@ -524,8 +524,8 @@ class _SignupScreenState extends State<SignupScreen>
             gradient: isLoading
                 ? LinearGradient(
                     colors: [
-                      Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-                      Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
+                      Theme.of(context).colorScheme.onSurface.withAlpha(26),
+                      Theme.of(context).colorScheme.onSurface.withAlpha(26),
                     ],
                   )
                 : AppColors.primaryGradient,

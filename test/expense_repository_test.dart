@@ -5,6 +5,7 @@ import 'package:expense_tracker/data/expense_repository.dart';
 import 'package:expense_tracker/data/local/app_database.dart';
 import 'package:expense_tracker/models/category.dart';
 import 'package:expense_tracker/models/expense.dart';
+import 'package:expense_tracker/services/expense_local_store.dart';
 import 'package:expense_tracker/widgets/expense_storage_gate.dart';
 
 Expense expense(String id, double amount) => Expense(
@@ -21,6 +22,131 @@ void main() {
     repository = ExpenseRepository('a', AppDatabase(NativeDatabase.memory()));
   });
   tearDown(() => repository.close());
+
+  PaymentCapture alert(
+    String id,
+    ExpenseSource source, {
+    String? ref,
+    int minutes = 0,
+  }) => (
+    expense: expense(id, 250).copyWith(
+      source: source,
+      title: id,
+      date: DateTime(2026, 9, 5, 10, minutes),
+    ),
+    eventId: id,
+    referenceKey: ref,
+    allowPossibleDuplicate: false,
+  );
+
+  test(
+    'Different payee names and delayed SMS stay out of totals until confirmed',
+    () async {
+      final sms = alert('Bank', ExpenseSource.sms, ref: 'ref', minutes: 22);
+      await Future.wait([
+        repository.capturePayments([
+          alert('Cafe', ExpenseSource.notification),
+        ], automatic: true),
+        repository.capturePayments([sms, sms], automatic: true),
+      ]);
+      expect((await repository.read()).expenses, hasLength(1));
+      final held = (await repository.reviewPayments()).single;
+      expect(held.expense.title, 'Bank');
+      await repository.dismissPayment(held);
+      await repository.capturePayments([sms], automatic: true);
+      expect(await repository.reviewPayments(), isEmpty);
+      expect((await repository.read()).expenses, hasLength(1));
+    },
+  );
+
+  test('Explicit review is atomic and replay safe across sources', () async {
+    final sms = alert('SMS', ExpenseSource.sms, ref: 'r');
+    await repository.capturePayments(
+      [sms],
+      automatic: true,
+      uncertain: {'SMS'},
+    );
+    expect((await repository.read()).expenses, isEmpty);
+    final row = (await repository.reviewPayments()).single;
+    await Future.wait([
+      repository.capturePayments([row], resolving: true),
+      repository.capturePayments([row], resolving: true),
+      repository.capturePayments([
+        alert('App', ExpenseSource.notification, ref: 'r'),
+      ], automatic: true),
+    ]);
+    expect(await repository.reviewPayments(), isEmpty);
+    expect((await repository.read()).expenses, hasLength(1));
+  });
+
+  test('Same amount on date-only legacy row requires review', () async {
+    await repository.save(expense('legacy', 250).copyWith(hasTime: false));
+    await repository.capturePayments([
+      alert('inbox', ExpenseSource.sms),
+    ], automatic: true);
+    expect((await repository.reviewPayments()).single.eventId, 'inbox');
+    expect((await repository.read()).expenses, hasLength(1));
+  });
+
+  test(
+    'refresh preserves payment time on legacy and upgraded servers',
+    () async {
+      final paid = expense(
+        'fuel',
+        100,
+      ).copyWith(source: ExpenseSource.sms, date: DateTime(2026, 9, 5, 14, 37));
+      final pending = (await repository.save(paid)).pendingOperations.single;
+      await repository.acknowledge(pending, revision: 1);
+      final row = {...paid.toJson(), 'revision': 1, 'date': '2026-09-05'};
+      Future<Expense> refresh() async => (await repository.refresh([
+        Expense.fromJson(row),
+      ], repository.generation)).expenses.single;
+      expect((await refresh()).date, paid.date);
+      row['expense_time'] = '16:21:13.125';
+      expect((await refresh()).date, DateTime(2026, 9, 5, 16, 21, 13, 125));
+      row['expense_time'] = '00:00:00';
+      expect((await refresh()).date, DateTime(2026, 9, 5));
+      row.remove('expense_time');
+      row['date'] = '2026-09-06';
+      expect((await refresh()).date, DateTime(2026, 9, 6));
+    },
+  );
+
+  test('a reopened outbox preserves the original expense request', () {
+    final saved = {
+      ...expense('legacy', 100).toJson(),
+      // DateTime parses this with an offset and normalizes its date on output.
+      'date': '2026-12-16T23:55:00-05:00',
+    };
+    final queued = <String, dynamic>{
+      'id': 'old-operation',
+      'type': 'upsert',
+      'expense_id': 'legacy',
+      'queued_at': '2026-12-17T05:00:00.000Z',
+      'expense': saved,
+    };
+    final operation = ExpenseSyncOperation.fromJson(queued);
+    expect(operation.expense!.toJson()['date'], isNot(saved['date']));
+    expect(operation.expensePayload, saved);
+    expect(
+      ExpenseSyncOperation.fromJson(operation.toJson()).expensePayload,
+      saved,
+    );
+  });
+
+  test('editing details can preserve a date-only expense', () {
+    final prior = Expense.fromJson({
+      ...expense('legacy', 100).toJson(),
+      'date': '2026-09-05',
+    });
+    final edited = prior.copyWith(
+      date: DateTime(2026, 9, 6),
+      hasTime: prior.hasTime,
+      notes: 'Note only',
+    );
+    expect(edited.hasTime, isFalse);
+    expect(edited.toJson()['date'], '2026-09-06');
+  });
 
   test(
     'Uncategorized survives local ledger and outbox serialization',

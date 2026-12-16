@@ -19,16 +19,20 @@ class TransactionMessage {
   final String eventId;
   final String? referenceKey;
 
+  bool get isBankDebit =>
+      referenceKey != null &&
+      payment.merchant != 'Unknown' &&
+      RegExp(
+        r'\b(debited|spent|withdrawn|deducted)\b',
+        caseSensitive: false,
+      ).hasMatch(payment.rawText);
+
   bool resembles(TransactionMessage other) {
     // Two different bank references identify separate purchases.
     if (referenceKey != null && other.referenceKey != null) {
       return referenceKey == other.referenceKey;
     }
-    final merchant = _merchantKey(payment.merchant);
-    return merchant.isNotEmpty &&
-        merchant != 'unknown' &&
-        merchant == _merchantKey(other.payment.merchant) &&
-        (payment.amount * 100).round() ==
+    return (payment.amount * 100).round() ==
             (other.payment.amount * 100).round() &&
         date.difference(other.date).abs() <= const Duration(minutes: 5);
   }
@@ -79,12 +83,28 @@ class TransactionMessage {
 
   static bool matchesNearby(Expense existing, Expense candidate) {
     if (existing.category.name == 'income' ||
-        existing.date.difference(candidate.date).abs() >
-            const Duration(minutes: 5) ||
         (existing.grossAmount * 100).round() !=
             (candidate.amount * 100).round()) {
       return false;
     }
+    final local = existing.date.toLocal();
+    final incoming = candidate.date.toLocal();
+    if (!existing.hasTime &&
+        local.year == incoming.year &&
+        local.month == incoming.month &&
+        local.day == incoming.day)
+      return true;
+    final gap = local.difference(incoming).abs();
+    if (gap > const Duration(minutes: 5)) {
+      // A delayed SMS may arrive after the app alert. Keep it for review.
+      return gap <= const Duration(hours: 1) &&
+          (existing.source != ExpenseSource.manual &&
+              candidate.source != ExpenseSource.manual);
+    }
+    // Bank alerts and UPI apps often use unrelated names for one payee.
+    if (candidate.source != ExpenseSource.manual ||
+        existing.source != ExpenseSource.manual)
+      return true;
     final existingMerchant = _merchantKey(existing.merchant ?? existing.title);
     final candidateMerchant = _merchantKey(
       candidate.merchant ?? candidate.title,
@@ -103,16 +123,22 @@ class TransactionSmsInbox {
     'com.expenseai.expense_tracker/notifications',
   );
 
+  static Future<bool> request() async =>
+      await _platform.invokeMethod<bool>('requestSmsAccess') == true;
   static Future<({List<TransactionMessage> messages, bool limitReached})?>
-  scan() async {
-    final granted = await _platform.invokeMethod<bool>('requestSmsAccess');
+  scan({int? since}) async {
+    final granted = await _platform.invokeMethod<bool>(
+      since == null ? 'requestSmsAccess' : 'hasSmsAccess',
+    );
     if (granted != true) return null;
     final response = await _platform.invokeMapMethod<String, dynamic>(
       'scanTransactionSms',
+      since == null ? null : {'since': since},
     );
     if (response == null) throw StateError('SMS scan returned no result.');
     final messages = <TransactionMessage>[];
     for (final row in response['messages'] as List) {
+      if (since != null && (row['date'] as int) < since) continue;
       final message = TransactionMessage.parse(
         body: row['body'] as String,
         date: DateTime.fromMillisecondsSinceEpoch(row['date'] as int),

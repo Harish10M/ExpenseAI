@@ -27,7 +27,7 @@ class SummaryCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primaryStart.withOpacity(0.3),
+            color: AppColors.primaryStart.withAlpha(77),
             blurRadius: 20,
             offset: const Offset(0, 8),
           ),
@@ -50,7 +50,7 @@ class SummaryCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.2),
+                  color: Colors.white.withAlpha(51),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(icon, color: Colors.white, size: 20),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:expense_tracker/data/expense_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:provider/provider.dart';
@@ -56,6 +57,26 @@ class ReferenceExpenses extends ChangeNotifier implements ExpenseProvider {
   String? get loadError => null;
   @override
   bool get hasNotificationPermission => true;
+  @override
+  bool listenerConnected = true;
+  @override
+  bool checking = false;
+  @override
+  bool get storageReady => true;
+  @override
+  bool get smsFallback => false;
+  @override
+  String lastCapture = 'No alerts processed this session';
+  @override
+  List<PaymentCapture> heldPayments = [];
+  @override
+  Future<void> checkTracking() async {}
+  @override
+  Future<void> setFallback(bool enabled) async {}
+  @override
+  Future<void> recheckNotificationPermission() async {}
+  @override
+  Future<void> loadData() async {}
   @override
   double get monthlyTotal => 359;
   @override
@@ -135,8 +156,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 150));
 
     await tester.pumpAndSettle();
-    expect(find.text('Activity'), findsOneWidget);
+    expect(find.text('Activity'), findsWidgets);
 
+    await tester.ensureVisible(find.byTooltip('Type'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Type'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Expense').last);

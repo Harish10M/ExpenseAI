@@ -13,6 +13,8 @@ import '../widgets/expense_sync_banner.dart';
 import '../utils/transitions.dart';
 import 'edit_expense_screen.dart';
 import 'stats_screen.dart';
+import 'allocation_screen.dart';
+import '../services/money_plan.dart';
 
 enum _Filter { all, review, today, week, month }
 
@@ -52,52 +54,269 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
   String _type = 'All';
   bool _reviewOnly = false;
   final _saving = <String>{};
+  final _leaving = <String>{};
+  static const _rowDuration = Duration(milliseconds: 180);
+  void _collapse(String id) {
+    if (!_reviewOnly || MediaQuery.disableAnimationsOf(context)) return;
+    // Retain only the outgoing row for the transition, even if it scrolls offscreen.
+    setState(() => _leaving.add(id));
+    Future<void>.delayed(_rowDuration, () {
+      if (mounted && _leaving.contains(id)) setState(() => _leaving.remove(id));
+    });
+  }
+
+  Future<void> _actions(Expense item) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      sheetAnimationStyle: AppMotion.sheet(context),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: Text(item.merchant ?? item.title),
+              subtitle: Text(CurrencyFormatter.formatPrecise(item.grossAmount)),
+            ),
+            ListTile(
+              leading: const Icon(Icons.call_split),
+              title: Text(
+                item.allocation == null
+                    ? 'Split payment'
+                    : 'View payment and repayments',
+              ),
+              onTap: () => Navigator.pop(ctx, 'split'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.edit_outlined),
+              title: const Text('Edit details'),
+              onTap: () => Navigator.pop(ctx, 'edit'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    final current = context
+        .read<ExpenseProvider>()
+        .expenses
+        .where((e) => e.id == item.id)
+        .firstOrNull;
+    if (current == null) return;
+    if (action == 'edit') {
+      _openEdit(context, current);
+      return;
+    }
+    if (current.category != ExpenseCategory.income)
+      Navigator.push(context, sharedAxisRoute(AllocationScreen(current)));
+  }
+
+  Future<void> _correct(ExpenseProvider data, Expense item) async {
+    final session = data.transactionImportSession;
+    final key = merchantKey(item.merchant);
+    final previous = data.plan?.rules[key];
+    final possibleDuplicate = data.expenses.any(
+      (e) =>
+          e.id != item.id &&
+          e.grossPaise == item.grossPaise &&
+          merchantKey(e.merchant) == key &&
+          e.date.difference(item.date).abs() <= const Duration(minutes: 5),
+    );
+    final canRemember =
+        key.isNotEmpty && data.plan != null && !possibleDuplicate;
+    var chosen = item.category;
+    var remember = false;
+    final confirmed = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      sheetAnimationStyle: AppMotion.sheet(context),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) => SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  item.merchant ?? item.title,
+                  style: Theme.of(ctx).textTheme.titleLarge,
+                ),
+                Text(
+                  '${CurrencyFormatter.formatPrecise(item.amount)} · ${DateFormat.yMMMd().format(item.date.toLocal())}',
+                ),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<ExpenseCategory>(
+                  initialValue: chosen,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Category'),
+                  items: [
+                    for (final cat in ExpenseCategory.values)
+                      if (cat != ExpenseCategory.income)
+                        DropdownMenuItem(value: cat, child: Text(cat.label)),
+                  ],
+                  onChanged: (cat) => update(() => chosen = cat ?? chosen),
+                ),
+                if (canRemember)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: remember,
+                    onChanged: (v) => update(() => remember = v),
+                    title: Text('Remember for ${item.merchant}'),
+                    subtitle: Text(
+                      previous == null
+                          ? 'Future exact matches on this device only.'
+                          : 'Current rule: ${ExpenseCategory.fromString(previous).label}. Replaces future matches on this device.',
+                    ),
+                  ),
+                if (possibleDuplicate)
+                  const Text(
+                    'Similar payment found. Check Activity before confirming.',
+                  ),
+                const SizedBox(height: 12),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('Confirm payment'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (!mounted ||
+        confirmed != true ||
+        session != data.transactionImportSession)
+      return;
+    await _confirm(
+      data,
+      item,
+      category: chosen,
+      remember: remember,
+      previous: previous,
+    );
+  }
 
   Future<void> _confirm(
-    ExpenseProvider provider,
+    ExpenseProvider data,
     Expense item, {
-    bool undo = false,
+    ExpenseCategory? category,
+    bool remember = false,
+    String? previous,
   }) async {
     if (!_saving.add(item.id)) return;
-    final session = provider.transactionImportSession;
+    final session = data.transactionImportSession;
     final messenger = ScaffoldMessenger.of(context);
-    try {
-      await provider.updateExpense(
-        item.copyWith(
-          reviewStatus: undo
-              ? ExpenseReviewStatus.needsReview
-              : ExpenseReviewStatus.confirmed,
-        ),
-      );
-      if (!mounted || session != provider.transactionImportSession || undo)
-        return;
+    final key = merchantKey(item.merchant);
+    final changed = item.copyWith(
+      category: category,
+      clearCustomCategory: category != null && category != item.category,
+      reviewStatus: ExpenseReviewStatus.confirmed,
+    );
+    bool active() => mounted && session == data.transactionImportSession;
+    Expense? latest() =>
+        data.expenses.where((e) => e.id == item.id).firstOrNull;
+    void notice(String text, [SnackBarAction? action]) {
+      if (!active()) return;
       messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          content: const Text('Transaction confirmed'),
-          action: SnackBarAction(
-            label: 'Undo',
-            onPressed: () {
-              if (!mounted || session != provider.transactionImportSession)
-                return;
-              for (final current in provider.expenses) {
-                if (current.id == item.id) {
-                  _confirm(provider, current, undo: true);
-                  return;
-                }
-              }
-            },
-          ),
-        ),
-      );
-    } catch (_) {
-      if (mounted && session == provider.transactionImportSession) {
-        messenger.showSnackBar(
-          const SnackBar(
-            content: Text('Could not update review status. Try again.'),
+      messenger.showSnackBar(SnackBar(content: Text(text), action: action));
+    }
+
+    Future<void> rule(String? expected, String? replacement) async {
+      await data.changePlan((plan) {
+        if (plan.rules[key] != expected) throw StateError('Rule changed');
+        if (replacement == null) {
+          plan.rules.remove(key);
+        } else {
+          plan.rules[key] = replacement;
+        }
+      });
+    }
+
+    bool ruleWritten = false;
+    Future<void> undo() async {
+      if (!active() || !_saving.add(item.id)) return;
+      try {
+        final row = latest();
+        if (row == null ||
+            row.category != changed.category ||
+            row.reviewStatus != ExpenseReviewStatus.confirmed) {
+          notice('Payment changed. Check Activity before editing.');
+          return;
+        }
+        await data.updateExpense(
+          row.copyWith(
+            category: item.category,
+            customCategoryId: item.customCategoryId,
+            clearCustomCategory: item.customCategoryId == null,
+            reviewStatus: item.reviewStatus,
           ),
         );
+        if (!active()) return;
+        if (ruleWritten) {
+          try {
+            await rule(changed.category.name, previous);
+          } catch (_) {
+            notice('Payment restored. Check the merchant rule in Settings.');
+            return;
+          }
+        }
+        if (active())
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (active()) highlightPayment(item.id);
+          });
+      } catch (_) {
+        notice('Could not undo. Check Activity.');
+      } finally {
+        _saving.remove(item.id);
       }
+    }
+
+    void success() => notice(
+      'Transaction confirmed',
+      SnackBarAction(label: 'Undo', onPressed: undo),
+    );
+    Future<void> saveRule() async {
+      if (!active() || latest()?.category != changed.category) return;
+      try {
+        await rule(previous, changed.category.name);
+        ruleWritten = true;
+        success();
+      } catch (_) {
+        notice(
+          'Payment saved. Could not save merchant rule.',
+          SnackBarAction(label: 'Retry rule', onPressed: saveRule),
+        );
+      }
+    }
+
+    try {
+      final row = latest();
+      if (row == null ||
+          row.revision != item.revision ||
+          row.category != item.category ||
+          row.merchant != item.merchant ||
+          row.grossPaise != item.grossPaise ||
+          row.reviewStatus != item.reviewStatus) {
+        notice('Payment changed. Reopen it to review.');
+        return;
+      }
+      await data.updateExpense(
+        row.copyWith(
+          category: changed.category,
+          clearCustomCategory: changed.category != row.category,
+          reviewStatus: ExpenseReviewStatus.confirmed,
+        ),
+      );
+      if (!active()) return;
+      _collapse(item.id);
+      if (remember && previous != changed.category.name) {
+        await saveRule();
+      } else {
+        success();
+      }
+    } catch (_) {
+      notice('Could not update review status. Try again.');
     } finally {
       _saving.remove(item.id);
     }
@@ -124,7 +343,9 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
       // ── Smart search ────────────────────────────────────────────────────
       if (_category != null && e.category != _category) return false;
       if (!smartSearch(e)) return false;
-      if (_reviewOnly && e.reviewStatus != ExpenseReviewStatus.needsReview)
+      if (_reviewOnly &&
+          e.reviewStatus != ExpenseReviewStatus.needsReview &&
+          !_leaving.contains(e.id))
         return false;
       if (_source != null && e.source != _source) return false;
       if (_type == 'Shared' && e.allocation?.groupId == null) return false;
@@ -650,6 +871,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                       _source,
                       _reviewOnly,
                       _filter,
+                      _range,
                     )),
                     duration: AppMotion.duration(context),
                     tween: Tween(
@@ -672,27 +894,66 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                               showTime: !byAmount,
                               onDelete: () => provider.deleteExpense(item.id),
                               onTap: () => _openEdit(context, item),
+                              onLongPress:
+                                  item.category == ExpenseCategory.income
+                                  ? null
+                                  : () => _actions(item),
                             );
                             if (!_reviewOnly) return card;
-                            return Column(
+                            final leaving =
+                                _leaving.contains(item.id) &&
+                                item.reviewStatus ==
+                                    ExpenseReviewStatus.confirmed;
+                            return TweenAnimationBuilder<double>(
                               key: ValueKey('review-${item.id}'),
-                              children: [
-                                card,
-                                Wrap(
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    TextButton(
-                                      onPressed: () => _openEdit(context, item),
-                                      child: const Text('Edit details'),
-                                    ),
-                                    TextButton.icon(
-                                      onPressed: () => _confirm(provider, item),
-                                      icon: const Icon(Icons.check),
-                                      label: const Text('Looks right'),
-                                    ),
-                                  ],
+                              tween: Tween(end: leaving ? 0.0 : 1.0),
+                              duration: AppMotion.duration(
+                                context,
+                                _rowDuration,
+                              ),
+                              curve: AppMotion.curve,
+                              builder: (ctx, t, child) => ClipRect(
+                                child: Align(
+                                  alignment: Alignment.topCenter,
+                                  heightFactor: t,
+                                  child: Opacity(opacity: t, child: child),
                                 ),
-                              ],
+                              ),
+                              child: ExcludeSemantics(
+                                excluding: leaving,
+                                child: IgnorePointer(
+                                  ignoring: leaving,
+                                  child: Column(
+                                    children: [
+                                      card,
+                                      Wrap(
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          TextButton(
+                                            onPressed: () =>
+                                                _openEdit(context, item),
+                                            child: const Text('Edit details'),
+                                          ),
+                                          if (item.category !=
+                                              ExpenseCategory.income)
+                                            TextButton(
+                                              onPressed: () =>
+                                                  _correct(provider, item),
+                                              child: const Text('Category'),
+                                            ),
+                                          TextButton.icon(
+                                            onPressed: () =>
+                                                _confirm(provider, item),
+                                            icon: const Icon(Icons.check),
+                                            label: const Text('Looks right'),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             );
                           }
                           final group = item as MapEntry<String, List<Expense>>;
@@ -717,7 +978,12 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                                 Text(
                                   'Net ${net < 0 ? '−' : ''}${CurrencyFormatter.formatPrecise(net.abs())}',
                                   style: TextStyle(
-                                    color: cs.onSurfaceVariant,
+                                    color: net == 0
+                                        ? cs.onSurfaceVariant
+                                        : transactionColor(
+                                            context,
+                                            income: net > 0,
+                                          ),
                                     fontSize: 13,
                                   ),
                                 ),
