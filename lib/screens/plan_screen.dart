@@ -24,6 +24,7 @@ class PlanScreen extends StatefulWidget {
 
 class _PlanState extends State<PlanScreen> {
   bool busy = false;
+  bool showSkipped = false;
   String? insight;
   Future<void> change(void Function(MoneyPlan) edit) async {
     if (busy) return;
@@ -207,8 +208,15 @@ class _PlanState extends State<PlanScreen> {
         ? plan.period(period.end, data.expenses, 0)
         : null;
     final nextBills = following?.bills ?? const <BillEntry>[];
-    final shown = period.bills.map((r) => r.bill).toSet();
-    final later = nextBills.where((r) => shown.add(r.bill)).toList();
+    final current = period.bills.where((r) => !r.skipped).toList();
+    final shown = current.map((r) => r.bill).toSet();
+    final later = nextBills
+        .where((r) => !r.skipped && shown.add(r.bill))
+        .toList();
+    final skipped = [
+      ...period.bills,
+      ...nextBills,
+    ].where((r) => r.skipped).toList();
     final recap = Recap.forDate(data.expenses, now);
     final changes = recap.changes.entries.where((e) => e.value != 0).toList()
       ..sort((a, b) => b.value.abs().compareTo(a.value.abs()));
@@ -283,13 +291,19 @@ class _PlanState extends State<PlanScreen> {
               heading('Bills this cycle'),
               if (period.pending > 0)
                 Text('${money(period.pending)} set aside in your daily budget'),
-              if (period.bills.isEmpty)
+              if (current.isEmpty)
                 Text(
                   plan.bills.isEmpty
                       ? 'Add a bill to reserve it before it is paid.'
                       : 'No bills due this cycle.',
                 ),
-              for (final row in [...period.bills, ...later]) ...[
+              for (final row in [
+                ...current,
+                ...later,
+                if (showSkipped) ...skipped,
+              ]) ...[
+                if (skipped.isNotEmpty && row == skipped.first)
+                  heading('Skipped dates'),
                 if (later.isNotEmpty && row == later.first)
                   heading('Next cycle'),
                 ListTile(
@@ -367,6 +381,13 @@ class _PlanState extends State<PlanScreen> {
                   ),
                 ),
               ],
+              if (skipped.isNotEmpty)
+                TextButton(
+                  onPressed: () => setState(() => showSkipped = !showSkipped),
+                  child: Text(
+                    showSkipped ? 'Hide skipped dates' : 'Show skipped dates',
+                  ),
+                ),
               TextButton.icon(
                 onPressed: () => editBill(plan),
                 icon: const Icon(Icons.add),

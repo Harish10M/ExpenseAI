@@ -86,6 +86,22 @@ Widget shell(Widget screen, Records records) => MultiProvider(
 );
 
 void main() {
+  testWidgets('skipped dates stay out of the bill list but can be restored', (
+    tester,
+  ) async {
+    final records = Records();
+    final now = DateTime.now();
+    records.plan.payday = 1;
+    records.plan.bills.add(const Bill('Internet', 140000, 1).toggle(now));
+    await tester.pumpWidget(shell(const PlanScreen(), records));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Internet ·'), findsOneWidget);
+    expect(find.text('Next cycle'), findsOneWidget);
+    await tester.ensureVisible(find.text('Show skipped dates'));
+    await tester.tap(find.text('Show skipped dates'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Internet ·'), findsNWidgets(2));
+  });
   test('December bills never reserve November when payday is the 31st', () {
     final added = DateTime(2026, 12, 17, 15);
     final p = MoneyPlan()..payday = 31;
