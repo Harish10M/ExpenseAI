@@ -113,6 +113,9 @@ class _PlanState extends State<PlanScreen> {
         v[0],
         paise(v[1])!,
         int.parse(v[2]),
+        startsOn: old == null || old.day != int.parse(v[2])
+            ? dayOnly(DateTime.now())
+            : old.startsOn,
         remind: remind,
         skipped: old?.skipped ?? const {},
       );
@@ -199,6 +202,13 @@ class _PlanState extends State<PlanScreen> {
       data.expenses,
       (budgets.totalMonthlyBudget * 100).round(),
     );
+    // Keep new bills accessible even if their first due date is next cycle.
+    final following = section == PlanSection.bills && plan.bills.isNotEmpty
+        ? plan.period(period.end, data.expenses, 0)
+        : null;
+    final nextBills = following?.bills ?? const <BillEntry>[];
+    final shown = period.bills.map((r) => r.bill).toSet();
+    final later = nextBills.where((r) => shown.add(r.bill)).toList();
     final recap = Recap.forDate(data.expenses, now);
     final changes = recap.changes.entries.where((e) => e.value != 0).toList()
       ..sort((a, b) => b.value.abs().compareTo(a.value.abs()));
@@ -257,11 +267,7 @@ class _PlanState extends State<PlanScreen> {
                   icon: const Icon(Icons.calendar_month_outlined),
                   label: const Text('Subscription calendar'),
                   onPressed: () {
-                    final next = plan.period(
-                      period.end,
-                      data.expenses,
-                      (budgets.totalMonthlyBudget * 100).round(),
-                    );
+                    final next = following!;
                     showModalBottomSheet<void>(
                       context: context,
                       isScrollControlled: true,
@@ -278,8 +284,14 @@ class _PlanState extends State<PlanScreen> {
               if (period.pending > 0)
                 Text('${money(period.pending)} set aside in your daily budget'),
               if (period.bills.isEmpty)
-                const Text('Add a bill to reserve it before it is paid.'),
-              for (final row in period.bills)
+                Text(
+                  plan.bills.isEmpty
+                      ? 'Add a bill to reserve it before it is paid.'
+                      : 'No bills due this cycle.',
+                ),
+              for (final row in [...period.bills, ...later]) ...[
+                if (later.isNotEmpty && row == later.first)
+                  heading('Next cycle'),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text('${row.bill.name} · ${money(row.bill.paise)}'),
@@ -343,8 +355,8 @@ class _PlanState extends State<PlanScreen> {
                           value: 'skip',
                           child: Text(
                             row.skipped
-                                ? 'Restore this cycle'
-                                : 'Skip this cycle',
+                                ? 'Restore this date'
+                                : 'Skip this date',
                           ),
                         ),
                       const PopupMenuItem(
@@ -354,6 +366,7 @@ class _PlanState extends State<PlanScreen> {
                     ],
                   ),
                 ),
+              ],
               TextButton.icon(
                 onPressed: () => editBill(plan),
                 icon: const Icon(Icons.add),

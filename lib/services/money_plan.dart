@@ -34,12 +34,15 @@ int daysBetween(DateTime a, DateTime b) => DateTime.utc(
 class Bill {
   final String name;
   final int paise, day;
+  // Legacy bills have no reliable creation date. Keep their history intact.
+  final DateTime? startsOn;
   final bool remind;
   final Set<String> skipped;
   const Bill(
     this.name,
     this.paise,
     this.day, {
+    this.startsOn,
     this.remind = false,
     this.skipped = const {},
   });
@@ -47,13 +50,21 @@ class Bill {
   Bill toggle(DateTime due) {
     final next = {...skipped};
     if (!next.remove(key(due))) next.add(key(due));
-    return Bill(name, paise, day, remind: remind, skipped: next);
+    return Bill(
+      name,
+      paise,
+      day,
+      startsOn: startsOn,
+      remind: remind,
+      skipped: next,
+    );
   }
 
   Map<String, dynamic> toJson() => {
     'name': name,
     'paise': paise,
     'day': day,
+    if (startsOn != null) 'startsOn': dayOnly(startsOn!).toIso8601String(),
     'remind': remind,
     'skipped': skipped.toList(),
   };
@@ -61,6 +72,7 @@ class Bill {
     m['name'],
     m['paise'],
     m['day'],
+    startsOn: DateTime.tryParse(m['startsOn'] ?? ''),
     remind: m['remind'] ?? false,
     skipped: Set<String>.from(m['skipped'] ?? const []),
   );
@@ -203,6 +215,8 @@ class MoneyPlan {
       for (var i = 0; i <= 1; i++) {
         final due = monthDay(start.year, start.month + i, bill.day);
         if (due.isBefore(start) || !due.isBefore(end)) continue;
+        if (bill.startsOn != null && due.isBefore(dayOnly(bill.startsOn!)))
+          continue;
         final skipped = bill.skipped.contains(bill.key(due));
         final candidates = expenses
             .where(

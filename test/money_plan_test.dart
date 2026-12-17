@@ -86,6 +86,41 @@ Widget shell(Widget screen, Records records) => MultiProvider(
 );
 
 void main() {
+  test('December bills never reserve November when payday is the 31st', () {
+    final added = DateTime(2026, 12, 17, 15);
+    final p = MoneyPlan()..payday = 31;
+    p.bills.addAll([
+      Bill('slce', 320000, 30, startsOn: added),
+      Bill('wifi', 140000, 31, startsOn: added),
+    ]);
+    final restored = MoneyPlan.fromJson(p.toJson());
+    final current = restored.period(added, [], 0);
+    expect(current.start, DateTime(2026, 11, 30));
+    expect(current.bills.single.due, DateTime(2026, 12, 30));
+    expect(current.pending, 320000);
+    final next = restored.period(current.end, [], 0);
+    expect(next.bills.first.due, DateTime(2026, 12, 31));
+    expect(next.pending, 460000);
+    restored.bills[0] = restored.bills.first.toggle(current.bills.single.due);
+    expect(restored.period(added, [], 0).pending, 0);
+  });
+
+  test('same day, short month, and existing overdue bills remain valid', () {
+    final p = MoneyPlan()
+      ..bills.add(
+        Bill('wifi', 140000, 31, startsOn: DateTime(2028, 2, 29, 19)),
+      );
+    expect(
+      p.period(DateTime(2028, 2, 29), [], 0).bills.single.due,
+      DateTime(2028, 2, 29),
+    );
+    expect(p.period(DateTime(2028, 1, 31), [], 0).bills, isEmpty);
+    p.bills.add(Bill.fromJson({'name': 'old', 'paise': 100, 'day': 5}));
+    expect(
+      p.period(DateTime(2028, 1, 31), [], 0).bills.single.due,
+      DateTime(2028, 1, 5),
+    );
+  });
   test(
     'Forecast excludes paid bills from the daily pace and reserves pending bills once',
     () {
@@ -186,7 +221,7 @@ void main() {
     await t.pumpWidget(MaterialApp(home: Scaffold(body: DailyAmounts(p))));
     await t.tap(find.textContaining('To save'));
     await t.pumpAndSettle();
-    expect(find.byType(TextField),findsNothing);
+    expect(find.byType(TextField), findsNothing);
     await t.tap(find.text('Try a purchase'));
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), '1,200');
