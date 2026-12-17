@@ -97,9 +97,20 @@ class ExpenseProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  Map<String, String> captureInfo = const {};
+
+  Future<void> setReviewRule(String key, bool enabled) async {
+    final repo = _readyRepository();
+    final epoch = _epoch;
+    await repo.setReviewRule(key, enabled);
+    if (_current(epoch, repo.userId)) await _readHeld(repo, epoch);
+  }
+
   Future<void> _readHeld(ExpenseRepository repo, int epoch) async {
     final rows = await repo.reviewPayments();
+    final info = await repo.captureInfo();
     if (_current(epoch, repo.userId)) {
+      captureInfo = info;
       heldPayments = rows;
       notifyListeners();
     }
@@ -362,6 +373,7 @@ class ExpenseProvider extends ChangeNotifier with WidgetsBindingObserver {
     _epoch++;
     _since = null;
     heldPayments = const [];
+    captureInfo = const {};
     checking = false;
     listenerConnected = false;
     lastCheck = null;
@@ -440,7 +452,8 @@ class ExpenseProvider extends ChangeNotifier with WidgetsBindingObserver {
         ),
       ],
       automatic: true,
-      uncertain: parsed.merchant == 'Unknown' ? {eventId} : const {},
+      origins: {eventId: parsed.origin},
+      uncertain: !parsed.confident ? {eventId} : const {},
     );
     if (!_current(epoch, repository.userId)) return;
     if (result.addedIds.isEmpty) {
@@ -452,12 +465,15 @@ class ExpenseProvider extends ChangeNotifier with WidgetsBindingObserver {
             (c) =>
                 c.eventId == eventId || (ref != null && ref == c.referenceKey),
           )
-          ? 'Held for review · unclear payee or possible duplicate'
+          ? 'Held for review · check source, payee or duplicate'
           : 'Skipped a previously handled payment';
       notifyListeners();
       return;
     }
-    lastCapture = 'Payment saved from notification';
+    if (parsed.origin.isNotEmpty)
+      captureInfo = {...captureInfo, 'origin:${expense.id}': parsed.origin};
+    lastCapture =
+        'Payment saved from ${ParsedTransaction.apps[parsed.origin] ?? parsed.origin}';
     _lastAutoTransaction = ParsedTransaction(
       amount: parsed.amount,
       merchant: parsed.merchant,

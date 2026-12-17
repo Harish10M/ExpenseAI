@@ -13,14 +13,33 @@ class ParsedTransaction {
   final String merchant;
   final String rawText;
   final ExpenseCategory suggestedCategory;
-  final bool isIncome; // ← NEW
+  final bool isIncome;
+  final String origin;
+  final bool confident;
+
+  static const apps = {
+    'com.google.android.apps.nbu.paisa.user': 'Google Pay',
+    'com.phonepe.app': 'PhonePe',
+    'net.one97.paytm': 'Paytm',
+    'com.csam.icici.bank.imobile': 'iMobile',
+    'com.snapwork.hdfc': 'HDFC Bank',
+    'com.axis.mobile': 'Axis Mobile',
+    'com.sbi.lotusintouch': 'YONO SBI',
+    'com.google.android.gm': 'Gmail',
+    'com.google.android.apps.messaging': 'Google Messages',
+    'com.samsung.android.messaging': 'Samsung Messages',
+    'com.android.mms': 'Messages',
+    'sms': 'SMS inbox',
+  };
 
   const ParsedTransaction({
     required this.amount,
     required this.merchant,
     required this.rawText,
     required this.suggestedCategory,
-    this.isIncome = false, // ← NEW
+    this.isIncome = false,
+    this.origin = '',
+    this.confident = false,
   });
 }
 
@@ -28,6 +47,23 @@ class NotificationParserService {
   // ── OTP / verification codes → ignore entirely ───────────────────────────
   static final _otpPattern = RegExp(
     r'\b(otp|one.?time.?password|verification code|code is|is your otp|secret code|auth(?:entication)? code|passcode)\b',
+    caseSensitive: false,
+  );
+
+  // Also applies to inbox imports and alerts already queued by Android.
+  static final _bankDebit = RegExp(
+    r'(?:\b(?:debited|spent)\s+(?:(?:by|for|of)\s+)?(?:₹|rs\.?|inr)\s*\d+|(?:₹|rs\.?|inr)\s*[\d,.]+\s+(?:was\s+|has\s+been\s+)?(?:debited|spent)\b)',
+    caseSensitive: false,
+  );
+
+  static final _commerce = RegExp(
+    r'\b(?:cash\s+on\s+delivery|pay\s+(?:on|at)\s+delivery|cod|time\s+of\s+delivery|out\s+for\s+delivery|shipped|shipment|delivery\s+partner|payment\s+(?:is\s+)?due|amount\s+payable|pay\s+now|next\s+purchase|use\s+(?:promo\s+)?code|(?:get|earn|save)\s+(?:up\s+to\s+)?(?:₹|rs\.?|inr)\s*\d+)',
+    caseSensitive: false,
+  );
+
+  // A payment label or product price alone does not confirm a transfer.
+  static final _posted = RegExp(
+    r'\b(?:paid|debited|debit|spent|withdrawn|deducted|sent|successful(?:ly)?|completed|processed|approved)\b',
     caseSensitive: false,
   );
 
@@ -129,7 +165,9 @@ class NotificationParserService {
     final text = '$title $body';
 
     // ── Guard 1: OTP / verification notifications → always ignore ────────
-    if (_otpPattern.hasMatch(text) || _unpostedPayment.hasMatch(text)) return null;
+    if (_otpPattern.hasMatch(text) ||
+        _unpostedPayment.hasMatch(text) ||
+        (_commerce.hasMatch(text) && !_bankDebit.hasMatch(text))) return null;
 
     // ── Guard 2: Self-transfers & CC bill payments → ignore ──────────────
     if (_selfTransferPattern.hasMatch(text)) return null;
@@ -154,7 +192,7 @@ class NotificationParserService {
       return _parseIncome(text);
     }
 
-    if (!isDebit && !isCredit) return null;
+    if (!isDebit || !_posted.hasMatch(textForDebitCheck)) return null;
 
     // ── Parse as expense ─────────────────────────────────────────────────
     double? amount;
@@ -195,12 +233,26 @@ class NotificationParserService {
 
     merchant = _cleanMerchant(merchant);
 
+    // Package identity is a hint. Require a completed transfer and one amount.
+    final trusted = ParsedTransaction.apps.containsKey(packageName) &&
+        !_smsPackages.contains(packageName) && packageName != 'sms';
+    final bankMessage = isSmsPackage && packageName != 'com.google.android.gm' &&
+        _bankDebit.hasMatch(text) &&
+        RegExp(r'\b(?:upi|utr|rrn|bank|a/c)\b', caseSensitive: false).hasMatch(text);
+    final singleAmount = _amountPatterns.first.allMatches(text)
+        .map((m) => _parseAmount(m.group(1))).toSet().length == 1;
+    final certain = merchant.isNotEmpty && merchant != 'Unknown' &&
+        singleAmount && (trusted || bankMessage) &&
+        RegExp(r'\b(paid|sent|debited|spent|withdrawn|deducted)\b',caseSensitive:false).hasMatch(text);
+
     return ParsedTransaction(
       amount: amount,
       merchant: merchant,
       rawText: text,
       suggestedCategory: _guessCategory(merchant, text),
       isIncome: false,
+      origin: packageName,
+      confident: certain,
     );
   }
 

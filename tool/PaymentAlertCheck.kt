@@ -20,5 +20,10 @@ fun main() {
         check(PaymentAlert.body(sms, "ICICI", debit, "OTP 000000") == null)
         check(PaymentAlert.body(sms, "ICICI", debit, "") == debit)
     }
+    val gmail = "com.google.android.gm"
+    check(PaymentAlert.body(gmail, "Order shipped", "Payment ₹310", "At the time of delivery, check code. Price ₹310 Payment Cash on Delivery") == null)
+    check(PaymentAlert.body(sms, "Offer", "Save ₹310 on your next purchase", "") == null)
+    check(PaymentAlert.body(gmail, "Payment", "You paid ₹310 to AJIO", "") != null)
+    check(PaymentAlert.body(sms, "ICICI Bank", "₹310 debited at Delivery Partner", "") != null)
     println("Payment alert checks passed")
 }

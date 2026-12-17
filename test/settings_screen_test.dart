@@ -150,6 +150,9 @@ void main() {
       await t.pageBack();
       await t.pumpAndSettle();
       await tapLabel(t, 'Capture & SMS');
+      await tapLabel(t, 'Capture history');
+      expect(find.textContaining('Review rules apply'), findsOneWidget);
+      await tapLabel(t, 'Capture history');
       await tapLabel(t, 'Import transaction SMS');
       expect(find.text('Scan SMS inbox'), findsOneWidget);
       for (var i = 0; i < 2; i++) {

@@ -167,6 +167,7 @@ class ExpenseRepository {
     bool automatic = false,
     Set<String> uncertain = const {},
     bool resolving = false,
+    Map<String, String> origins = const {},
   }) => _serial(() async {
     final addedIds = <String>{};
     await database.transaction(() async {
@@ -174,6 +175,12 @@ class ExpenseRepository {
       for (final capture in captures) {
         final expense = capture.expense;
         final reference = capture.referenceKey;
+        final origin =
+            origins[capture.eventId] ??
+            (expense.source == ExpenseSource.sms ? 'sms' : '');
+        final rule = ruleKey(origin, expense);
+        final learned =
+            automatic && rule != null && await _captureReceipt(rule) != null;
         final key = reviewKey(capture);
         final held = await _captureReceipt(key);
         if (resolving && held == null) continue;
@@ -190,9 +197,11 @@ class ExpenseRepository {
 
         if (!capture.allowPossibleDuplicate &&
             (held != null ||
+                learned ||
                 uncertain.contains(capture.eventId) ||
                 await _hasNearbyPayment(existing, expense, reference))) {
           if (automatic && held == null) {
+            await _rememberOrigin(expense, origin);
             await _recordCapture(
               key,
               jsonEncode({
@@ -205,6 +214,7 @@ class ExpenseRepository {
           continue;
         }
 
+        await _rememberOrigin(expense, origin);
         await _writeMutation(expense.id, expense);
         await _recordCapture(capture.eventId, 'saved');
         if (reference != null) {
@@ -217,6 +227,46 @@ class ExpenseRepository {
     });
     if (addedIds.isNotEmpty) generation++;
     return (state: await _snapshot(), addedIds: addedIds);
+  });
+
+  // Local per-account metadata. No notification text enters the history.
+  Future<void> _rememberOrigin(Expense expense, String origin) async {
+    if (origin.isNotEmpty &&
+        await _captureReceipt('origin:${expense.id}') == null) {
+      await _recordCapture('origin:${expense.id}', origin);
+    }
+  }
+
+  static String? ruleKey(String origin, Expense e) {
+    final merchant = e.merchant?.trim().toLowerCase();
+    if (origin.isEmpty ||
+        merchant == null ||
+        merchant.isEmpty ||
+        merchant == 'unknown')
+      return null;
+    return 'review-rule:$origin:$merchant';
+  }
+
+  Future<Map<String, String>> captureInfo() => _serial(() async {
+    final rows =
+        await (database.select(database.captureReceipts)..where(
+              (r) =>
+                  r.eventId.like('origin:%') | r.eventId.like('review-rule:%'),
+            ))
+            .get();
+    return {for (final row in rows) row.eventId: row.outcome};
+  });
+
+  Future<void> setReviewRule(String key, bool enabled) => _serial(() async {
+    if (!key.startsWith('review-rule:')) throw ArgumentError('Invalid rule');
+    if (enabled) {
+      if (await _captureReceipt(key) == null)
+        await _recordCapture(key, 'review');
+    } else {
+      await (database.delete(
+        database.captureReceipts,
+      )..where((r) => r.eventId.equals(key))).go();
+    }
   });
 
   static String reviewKey(PaymentCapture c) =>

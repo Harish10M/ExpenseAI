@@ -16,6 +16,8 @@ import 'package:expense_tracker/widgets/app_tab_frame.dart';
 
 class ReferenceExpenses extends ChangeNotifier implements ExpenseProvider {
   @override
+  Map<String, String> captureInfo = const {};
+  @override
   final expenses = [
     Expense(
       id: 'reference-1',

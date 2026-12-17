@@ -22,6 +22,37 @@ void main() {
     repository = ExpenseRepository('a', AppDatabase(NativeDatabase.memory()));
   });
   tearDown(() => repository.close());
+  test(
+    'corrections hold future matches only for that source and can be undone',
+    () async {
+      PaymentCapture row(String id, int hour) => (
+        expense: expense(id, 310).copyWith(
+          merchant: 'Fuel',
+          source: ExpenseSource.notification,
+          date: DateTime(2026, 12, 17, hour * 2),
+        ),
+        eventId: id,
+        referenceKey: null,
+        allowPossibleDuplicate: false,
+      );
+      Future<ExpenseLocalState> save(String id, int hour, String app) async =>
+          (await repository.capturePayments(
+            [row(id, hour)],
+            automatic: true,
+            origins: {id: app},
+          )).state;
+      await save('first', 1, 'app');
+      final rule = ExpenseRepository.ruleKey('app', row('first', 1).expense)!;
+      await repository.setReviewRule(rule, true);
+      expect((await save('next', 2, 'app')).expenses, hasLength(1));
+      expect((await repository.reviewPayments()).single.eventId, 'next');
+      expect((await repository.captureInfo())['origin:next'], 'app');
+      expect((await save('other', 3, 'bank')).expenses, hasLength(2));
+      await repository.setReviewRule(rule, false);
+      expect((await save('again', 4, 'app')).expenses, hasLength(3));
+      expect((await repository.captureInfo())['origin:first'], 'app');
+    },
+  );
 
   PaymentCapture alert(
     String id,

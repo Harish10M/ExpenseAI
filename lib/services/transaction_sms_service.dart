@@ -20,6 +20,7 @@ class TransactionMessage {
   final String? referenceKey;
 
   bool get isBankDebit =>
+      payment.confident &&
       referenceKey != null &&
       payment.merchant != 'Unknown' &&
       RegExp(

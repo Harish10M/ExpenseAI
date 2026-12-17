@@ -1,6 +1,8 @@
 import 'plan_screen.dart';
 import '../services/transaction_sms_service.dart';
-import '../data/expense_repository.dart' show PaymentCapture;
+import '../data/expense_repository.dart' show PaymentCapture, ExpenseRepository;
+import '../models/expense.dart';
+import '../services/notification_parser_service.dart';
 import 'package:intl/intl.dart';
 import '../widgets/money_form.dart';
 import '../utils/motion.dart';
@@ -130,16 +132,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _chooseCurrency(SettingsProvider settings) async {
-    final symbol = await _choose(
-      context,
-      'Currency',
-      settings.currencySymbol,
-      {
-        for (final currency in SettingsProvider.currencies)
-          currency['symbol']!: '${currency['name']} · ${currency['symbol']}',
-      },
-      note: 'Changes the symbol only. Amounts are not converted.',
-    );
+    final symbol = await _choose(context, 'Currency', settings.currencySymbol, {
+      for (final currency in SettingsProvider.currencies)
+        currency['symbol']!: '${currency['name']} · ${currency['symbol']}',
+    }, note: 'Changes the symbol only. Amounts are not converted.');
     if (mounted && symbol != null) await settings.setCurrency(symbol);
   }
 
@@ -301,6 +297,51 @@ class CaptureScreen extends StatefulWidget {
 }
 
 class _CaptureState extends State<CaptureScreen> {
+  String origin(ExpenseProvider p, Expense e) =>
+      p.captureInfo['origin:${e.id}'] ??
+      (e.source == ExpenseSource.sms ? 'sms' : '');
+
+  String source(ExpenseProvider p, Expense e) {
+    final app = origin(p, e);
+    return ParsedTransaction.apps[app] ??
+        (app.isEmpty ? 'Notification · app unavailable' : app);
+  }
+
+  Future<void> changeRule(ExpenseProvider p, String key, bool enable) async {
+    try {
+      await p.setReviewRule(key, enable);
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              enable
+                  ? 'Future matches will wait for review. Existing entries are unchanged.'
+                  : 'Review rule removed.',
+            ),
+          ),
+        );
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not change review rule.')),
+        );
+    }
+  }
+
+  Widget correction(ExpenseProvider p, Expense e) {
+    final key = ExpenseRepository.ruleKey(origin(p, e), e);
+    if (key == null) return const SizedBox.shrink();
+    final active = p.captureInfo.containsKey(key);
+    return TextButton(
+      onPressed: () => changeRule(p, key, !active),
+      child: Text(
+        active
+            ? 'Undo review rule'
+            : 'Incorrect capture? Review future matches',
+      ),
+    );
+  }
+
   Future<void> decide(
     ExpenseProvider provider,
     PaymentCapture item,
@@ -453,8 +494,9 @@ class _CaptureState extends State<CaptureScreen> {
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                         Text(
-                          '${DateFormat('d MMM, h:mm a').format(item.expense.date)} · ${item.expense.source.name}',
+                          '${DateFormat('d MMM, h:mm a').format(item.expense.date)} · ${source(expenses, item.expense)}',
                         ),
+                        correction(expenses, item.expense),
                         for (final e
                             in expenses.expenses
                                 .where(
@@ -484,6 +526,60 @@ class _CaptureState extends State<CaptureScreen> {
                   ),
                 ),
             ],
+            ExpansionTile(
+              leading: const Icon(Icons.history),
+              title: const Text('Capture history'),
+              subtitle: const Text('Saved payments and their sources'),
+              children: [
+                const _Hint(
+                  'Review rules apply to the same app and merchant on this device. They leave past expenses unchanged.',
+                ),
+                if (!expenses.expenses.any(
+                  (e) =>
+                      e.source == ExpenseSource.sms ||
+                      e.source == ExpenseSource.notification,
+                ))
+                  const _Hint('No saved captures yet.'),
+                for (final e in expenses.expenses)
+                  if (e.source == ExpenseSource.sms ||
+                      e.source == ExpenseSource.notification)
+                    ListTile(
+                      title: Text('${e.title} · ${money(e.grossPaise)}'),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${source(expenses, e)} · ${DateFormat(e.hasTime ? "d MMM, h:mm a" : "d MMM").format(e.date)}',
+                          ),
+                          correction(expenses, e),
+                        ],
+                      ),
+                    ),
+              ],
+            ),
+            if (expenses.captureInfo.keys.any(
+              (k) => k.startsWith('review-rule:'),
+            ))
+              ExpansionTile(
+                title: const Text('Review rules'),
+                children: [
+                  for (final key in expenses.captureInfo.keys.where(
+                    (k) => k.startsWith('review-rule:'),
+                  ))
+                    ListTile(
+                      title: Text(key.split(':').skip(2).join(':')),
+                      subtitle: Text(
+                        ParsedTransaction.apps[key.split(':')[1]] ??
+                            key.split(':')[1],
+                      ),
+                      trailing: IconButton(
+                        tooltip: 'Remove rule',
+                        icon: const Icon(Icons.close),
+                        onPressed: () => changeRule(expenses, key, false),
+                      ),
+                    ),
+                ],
+              ),
             _Section('Missed payments', [
               _Row(
                 Icons.sms_outlined,

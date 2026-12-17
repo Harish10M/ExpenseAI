@@ -9,6 +9,74 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   final date = DateTime(2026, 12, 10, 14);
+  test('app identity, payee and amount determine automatic capture', () {
+    const gpay = 'com.google.android.apps.nbu.paisa.user';
+    ParsedTransaction parse(
+      String app, [
+      String body = 'You paid ₹310 to Fuel',
+    ]) => NotificationParserService.parse(
+      title: '',
+      body: body,
+      packageName: app,
+    )!;
+    expect(parse(gpay).origin, gpay);
+    expect(parse(gpay).confident, isTrue);
+    expect(parse('com.google.android.gm').confident, isFalse);
+    expect(parse('fake.$gpay').confident, isFalse);
+    expect(
+      parse(gpay, 'You paid ₹310 to Fuel. Balance ₹550').confident,
+      isFalse,
+    );
+    expect(parse(gpay, 'Paid ₹310').confident, isFalse);
+    expect(
+      parse(
+        'com.google.android.apps.messaging',
+        'ICICI Bank debited Rs.310 at Fuel on Monday',
+      ).confident,
+      isTrue,
+    );
+  });
+  test('shipping, unpaid orders and offers are not debits', () {
+    for (final body in [
+      'Order shipped. At the time of delivery, check code. Price ₹310. Total ₹248.24. Payment Cash on Delivery',
+      'Payment mode: COD. Amount ₹310',
+      'Order out for delivery. Payment ₹310',
+      'Payment of ₹310 due tomorrow',
+      'Save ₹310 on your next purchase',
+      'Get ₹310 cashback on payment',
+      'Payment details: ₹310',
+      'You paid ₹310 for a previous order. Track your shipment',
+    ]) {
+      expect(
+        NotificationParserService.parse(
+          title: '',
+          body: body,
+          packageName: 'com.google.android.gm',
+        ),
+        isNull,
+        reason: body,
+      );
+      expect(
+        TransactionMessage.parse(body: body, date: date),
+        isNull,
+        reason: body,
+      );
+    }
+    for (final body in [
+      'Payment of ₹310 successful',
+      'You paid ₹310 to AJIO',
+      'ICICI Bank: ₹310 debited at Delivery Partner',
+      'ICICI Bank Ac XX debited by Rs.310 at AJIO',
+      '₹310 spent on your card at AJIO',
+      'Payment successful. Paid ₹310 to Zomato',
+    ]) {
+      expect(
+        TransactionMessage.parse(body: body, date: date)?.payment.amount,
+        310,
+        reason: body,
+      );
+    }
+  });
   test('GPay sent alerts and ICICI debit messages parse as expenses', () {
     for (final amount in [20, 100]) {
       final gpay = NotificationParserService.parse(
