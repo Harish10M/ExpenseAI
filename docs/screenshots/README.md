@@ -1,5 +1,11 @@
 # Device screenshots
 
+## Build 17
+
+The [v17 gallery](v17/) contains Flutter renders of Home, Activity, Stats, Edit expense, the category picker and Weekly recap. Each screen was captured in light and dark mode at 780 × 1688 pixels with the same synthetic ledger. The images contain no personal transactions. The wave and chart animations are shown as still frames.
+
+## Earlier builds
+
 These images use synthetic records in the isolated `integration_test/design_preview.dart` app. They do not display the user's production financial records.
 
 September 12 captures:
