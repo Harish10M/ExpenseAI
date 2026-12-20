@@ -67,7 +67,7 @@ class _PreviewShellState extends State<PreviewShell> {
   Widget build(BuildContext context) => AppTabFrame(
     currentIndex: index,
     body: [
-      const HomeScreen(),
+      const HomeScreen(animateSpendingWave: false),
       const TransactionsScreen(),
       const SizedBox(),
       const GroupsScreen(),

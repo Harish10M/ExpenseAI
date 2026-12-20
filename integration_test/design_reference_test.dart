@@ -117,7 +117,10 @@ class _ReferenceShellState extends State<ReferenceShell> {
     currentIndex: index,
     body: IndexedStack(
       index: index,
-      children: const [HomeScreen(), TransactionsScreen()],
+      children: const [
+        HomeScreen(animateSpendingWave: false),
+        TransactionsScreen(),
+      ],
     ),
     onTab: (value) {
       if (value < 2) setState(() => index = value);

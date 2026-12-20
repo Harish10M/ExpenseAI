@@ -28,6 +28,7 @@ class ExpenseCard extends StatefulWidget {
     this.onTap,
     this.showExpandedLabels = false,
     this.showTime = false,
+    this.showDivider = true,
   });
 
   final Expense expense;
@@ -35,6 +36,7 @@ class ExpenseCard extends StatefulWidget {
   final VoidCallback? onTap, onLongPress;
   final bool showExpandedLabels;
   final bool showTime;
+  final bool showDivider;
 
   @override
   State<ExpenseCard> createState() => _ExpenseCardState();
@@ -91,7 +93,9 @@ class _ExpenseCardState extends State<ExpenseCard> {
           child: Ink(
             padding: const EdgeInsets.symmetric(vertical: 13),
             decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: cs.outlineVariant)),
+              border: widget.showDivider
+                  ? Border(bottom: BorderSide(color: cs.outlineVariant))
+                  : null,
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -321,8 +325,8 @@ class _SourceBadge extends StatelessWidget {
               expense.source == ExpenseSource.sms)
         ? (expense.source == ExpenseSource.sms ||
                   expense.notes == 'Imported from transaction SMS'
-              ? 'Imported from SMS'
-              : 'Automatically captured')
+              ? 'SMS'
+              : 'Auto')
         : 'Receipt scanned';
 
     return Semantics(

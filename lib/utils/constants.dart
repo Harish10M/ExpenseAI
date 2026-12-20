@@ -27,6 +27,7 @@ class AppColors {
   // ── V4B Dark surfaces  (from "Synthetic Prestige" DESIGN.md + mockup) ────
   // bg: #15121b  surface-low: #1d1a24  surface: #221e28  surface-high: #2c2833
   static const Color background = Color(0xFF000000);
+  static const Color brandNavy = Color(0xFF071436);
   static const Color surface = Color(0xFF101010);
   static const Color surfaceCard = Color(0xFF151515);
   static const Color surfaceHigh = Color(0xFF28272B);

@@ -11,6 +11,7 @@ class MonthlyStats {
     this.dailySpending,
     this.categories,
     this.count,
+    this.expenseCount,
   );
   final DateTime month;
   final double spent;
@@ -18,6 +19,7 @@ class MonthlyStats {
   final List<double> dailySpending;
   final Map<ExpenseCategory, double> categories;
   final int count;
+  final int expenseCount;
   double get net => income - spent;
 
   factory MonthlyStats.fromExpenses(
@@ -44,6 +46,7 @@ class MonthlyStats {
     var spent = 0.0;
     var income = 0.0;
     var count = 0;
+    var expenseCount = 0;
     for (final expense in expenses) {
       final date = expense.date.toLocal();
       if (date.isBefore(start) ||
@@ -55,6 +58,7 @@ class MonthlyStats {
       if (expense.category == ExpenseCategory.income) {
         income += expense.amount;
       } else {
+        expenseCount++;
         spent += expense.amount;
         daily[DateTime.utc(date.year, date.month, date.day)
                 .difference(DateTime.utc(start.year, start.month, start.day))
@@ -76,6 +80,7 @@ class MonthlyStats {
       List.unmodifiable(daily),
       Map.unmodifiable(Map.fromEntries(ordered)),
       count,
+      expenseCount,
     );
   }
 }

@@ -9,6 +9,7 @@ import '../services/push_notification_service.dart';
 import '../services/subscription_service.dart';
 import '../models/category.dart';
 import '../widgets/money_form.dart';
+import '../widgets/weekly_recap_panel.dart';
 import '../utils/transitions.dart';
 import 'transactions_screen.dart';
 import 'edit_expense_screen.dart';
@@ -218,8 +219,6 @@ class _PlanState extends State<PlanScreen> {
       ...nextBills,
     ].where((r) => r.skipped).toList();
     final recap = Recap.forDate(data.expenses, now);
-    final changes = recap.changes.entries.where((e) => e.value != 0).toList()
-      ..sort((a, b) => b.value.abs().compareTo(a.value.abs()));
     final suggestions = SubscriptionService.detect(data.expenses).where(
       (s) =>
           !plan.dismissed.contains(merchantKey(s.merchant)) &&
@@ -416,42 +415,16 @@ class _PlanState extends State<PlanScreen> {
                 ),
             ],
             if (section == PlanSection.recap) ...[
-              if (incomplete) const Text('Some payments may be missing.'),
-              heading(
-                '${format.format(recap.start)} – ${format.format(recap.end)}',
+              WeeklyRecapPanel(
+                recap: recap,
+                expenses: data.expenses,
+                incomplete: incomplete,
+                onWeek: () => activity(recap.start, recap.end),
+                onCategory: (category) =>
+                    activity(recap.start, recap.end, category),
+                onExplain: () => explain(recap),
+                explanation: insight,
               ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text('${money(recap.current)} this week'),
-                subtitle: incomplete || recap.previous == 0
-                    ? null
-                    : Text(
-                        '${money(recap.previous)} on the same weekdays last week',
-                      ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => activity(recap.start, recap.end),
-              ),
-              if (!incomplete && recap.previous > 0) ...[
-                if (changes.isNotEmpty)
-                  Text(
-                    'Biggest change · ${changes.first.key.label} is ${money(changes.first.value.abs())} ${changes.first.value > 0 ? 'higher' : 'lower'} than last week.',
-                  ),
-                for (final change in changes.take(3))
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(change.key.label),
-                    subtitle: Text(
-                      '${money(change.value.abs())} ${change.value > 0 ? "more" : "less"}',
-                    ),
-                    onTap: () => activity(recap.start, recap.end, change.key),
-                  ),
-                if (recap.current > 0)
-                  TextButton(
-                    onPressed: () => explain(recap),
-                    child: const Text('Explain with AI'),
-                  ),
-                if (insight != null) Text('AI suggestion · $insight'),
-              ],
             ],
             if (section == PlanSection.rules) ...[
               if (plan.rules.isEmpty)

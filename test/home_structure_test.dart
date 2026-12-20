@@ -13,6 +13,8 @@ import 'package:expense_tracker/widgets/app_tab_frame.dart';
 import 'package:expense_tracker/widgets/bottom_nav.dart';
 import 'package:expense_tracker/widgets/budget_status_card.dart';
 import 'package:expense_tracker/widgets/expense_card.dart';
+import 'package:expense_tracker/widgets/spending_breakdown.dart';
+import 'package:expense_tracker/widgets/spending_hero.dart';
 import '../integration_test/design_reference_test.dart'
     show ReferenceExpenses, ReferenceBudget;
 
@@ -52,7 +54,9 @@ void main() {
           ),
           ChangeNotifierProvider<BudgetProvider>.value(value: budget),
         ],
-        child: const MaterialApp(home: Scaffold(body: HomeScreen())),
+        child: const MaterialApp(
+          home: Scaffold(body: HomeScreen(animateSpendingWave: false)),
+        ),
       ),
     );
     final hero = find.byType(BudgetStatusCard);
@@ -62,6 +66,12 @@ void main() {
     await t.pumpAndSettle();
     final end = t.getTopLeft(hero);
     expect(end.dy, lessThan(start.dy));
+    final breakdown = t.getRect(find.byType(SpendingBreakdown));
+    final banner = t.getRect(find.byType(SpendingHero));
+    final surface = t.getRect(find.byType(SpendingCardSurface));
+    expect(banner.topLeft, breakdown.topLeft);
+    expect(breakdown.topLeft, surface.topLeft);
+    expect(banner.width, surface.width);
     budget.loadBudgetsForTest();
     await t.pump();
     expect(t.getTopLeft(hero), end);
@@ -82,7 +92,7 @@ void main() {
         ],
         child: MaterialApp(
           home: AppTabFrame(
-            body: const HomeScreen(),
+            body: const HomeScreen(animateSpendingWave: false),
             currentIndex: 0,
             onTab: (_) {},
             onAdd: () {},
@@ -147,7 +157,7 @@ void main() {
         ],
         child: MaterialApp(
           theme: AppTheme.darkTheme,
-          home: const Scaffold(body: HomeScreen()),
+          home: const Scaffold(body: HomeScreen(animateSpendingWave: false)),
         ),
       ),
     );
@@ -184,7 +194,7 @@ void main() {
               currentIndex: 0,
               onTab: (_) {},
               onAdd: () => showQuickExpenseEntry(context),
-              body: const HomeScreen(),
+              body: const HomeScreen(animateSpendingWave: false),
             ),
           ),
         ),
@@ -236,6 +246,7 @@ void main() {
   testWidgets(
     'all tab viewports end above the dock at compact size and large text',
     (tester) async {
+      final semantics = tester.ensureSemantics();
       tester.view.physicalSize = const Size(320, 640);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -264,7 +275,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text(AppStrings.appName), findsOneWidget);
+        expect(find.bySemanticsLabel(AppStrings.appName), findsOneWidget);
         final dockWidget = find.byType(BottomNav);
         for (final label in ['Home', 'Activity', 'Stats', 'Goals']) {
           expect(
@@ -285,6 +296,7 @@ void main() {
         );
         expect(tester.takeException(), isNull);
       }
+      semantics.dispose();
     },
   );
 

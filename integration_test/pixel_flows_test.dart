@@ -69,7 +69,9 @@ void main() {
     final data = Records();
     data.expenses.clear();
     data.plan.bills.add(const Bill('Rent', 200000, 15));
-    await t.pumpWidget(shell(const Scaffold(body: HomeScreen()), data));
+    await t.pumpWidget(
+      shell(const Scaffold(body: HomeScreen(animateSpendingWave: false)), data),
+    );
     await t.pumpAndSettle();
     await t.ensureVisible(find.text('Try a purchase'));
     await t.pumpAndSettle();

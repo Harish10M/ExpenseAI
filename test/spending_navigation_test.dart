@@ -38,8 +38,46 @@ class _ReviewRecords extends ReferenceExpenses {
 }
 
 void main() {
+  testWidgets('Reduced motion keeps the selected day after returning', (
+    t,
+  ) async {
+    await t.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: child!,
+        ),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: WeeklySpendingCard(
+              expenses: const [],
+              onRange: (range) => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      const Scaffold(body: Text('Activity destination')),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.text('M'));
+    await t.pumpAndSettle();
+    expect(find.text('This week'), findsNothing);
+    await t.tap(find.byTooltip('View this week’s expenses'));
+    await t.pumpAndSettle();
+    expect(find.text('Activity destination'), findsOneWidget);
+    t.state<NavigatorState>(find.byType(Navigator)).pop();
+    await t.pumpAndSettle();
+    expect(find.text('This week'), findsNothing);
+    await t.tap(find.text('M'));
+    await t.pumpAndSettle();
+    expect(find.text('This week'), findsOneWidget);
+  });
   testWidgets(
-    'compact week has an accessible picker without changing week navigation',
+    'week selects and deselects days in place and arrow opens the week',
     (t) async {
       DateTimeRange? selection;
       await t.pumpWidget(
@@ -56,13 +94,19 @@ void main() {
         ),
       );
       await t.pumpAndSettle();
-      await expectLater(t, meetsGuideline(androidTapTargetGuideline));
-      await t.tapAt(t.getCenter(find.text('M')));
+      await t.tap(find.text('M'));
       await t.pumpAndSettle();
-      await t.tap(find.byType(ListTile).first);
+      expect(selection, isNull);
+      expect(find.text('This week'), findsNothing);
+      await t.tap(find.text('M'));
+      await t.pumpAndSettle();
+      expect(find.text('This week'), findsOneWidget);
+      await t.tap(find.text('M'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('View this week’s expenses'));
       await t.pumpAndSettle();
       expect(selection?.start.weekday, DateTime.monday);
-      expect(selection?.end, selection?.start);
+      expect(selection?.end.weekday, DateTime.sunday);
     },
   );
   testWidgets(
@@ -212,10 +256,14 @@ void main() {
   );
 
   testWidgets('Week opens Monday through Sunday in Activity', (tester) async {
-    await tester.pumpWidget(shell(const HomeScreen()));
+    await tester.pumpWidget(
+      shell(const HomeScreen(animateSpendingWave: false)),
+    );
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('This week'));
-    await tester.tap(find.text('This week'));
+    final openWeek = find.byTooltip('View this week’s expenses');
+    await tester.ensureVisible(openWeek);
+    await tester.pumpAndSettle();
+    await tester.tap(openWeek);
     await tester.pumpAndSettle();
     final range = tester
         .widget<TransactionsScreen>(find.byType(TransactionsScreen))
@@ -230,7 +278,9 @@ void main() {
   testWidgets('category opens only this month and Clear all restores history', (
     tester,
   ) async {
-    await tester.pumpWidget(shell(const HomeScreen()));
+    await tester.pumpWidget(
+      shell(const HomeScreen(animateSpendingWave: false)),
+    );
     await tester.pumpAndSettle();
     expect(find.text('₹100.25'), findsOneWidget);
     await tester.tap(find.text('Food & Dining'));

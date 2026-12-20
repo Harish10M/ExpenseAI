@@ -1,12 +1,12 @@
-import '../widgets/home_privacy.dart';
-import '../utils/motion.dart';
 import 'package:flutter/material.dart';
 
 import '../models/expense.dart';
 import '../services/monthly_stats.dart';
 import '../utils/formatters.dart';
+import '../utils/motion.dart';
+import 'home_privacy.dart';
 
-class WeeklySpendingCard extends StatelessWidget {
+class WeeklySpendingCard extends StatefulWidget {
   const WeeklySpendingCard({
     super.key,
     required this.expenses,
@@ -17,186 +17,188 @@ class WeeklySpendingCard extends StatelessWidget {
   final ValueChanged<DateTimeRange> onRange;
 
   @override
+  State<WeeklySpendingCard> createState() => _WeeklySpendingCardState();
+}
+
+class _WeeklySpendingCardState extends State<WeeklySpendingCard> {
+  DateTime? _selected;
+  DateTime? _weekStart;
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final hidden = HomePrivacy.of(context);
-    final now = DateTime.now();
-    final week = WeeklySpending.fromExpenses(expenses, now);
-    final peak = week.daily.fold<double>(
-      0,
-      (max, day) => day > max ? day : max,
-    );
     final colors = theme.colorScheme;
-    final monday = now.day - now.weekday + 1;
-    Future<void> chooseDay() async {
-      final picked = await showModalBottomSheet<DateTime>(
-        context: context,
-        sheetAnimationStyle: AppMotion.sheet(context),
-        showDragHandle: true,
-        builder: (ctx) => SafeArea(
-          child: ListView.builder(
-            shrinkWrap: true,
-            itemCount: 7,
-            itemBuilder: (ctx, i) {
-              final date = DateTime(now.year, now.month, monday + i);
-              return ListTile(
-                title: Text(
-                  hidden
-                      ? 'MTWTFSS'[i]
-                      : MaterialLocalizations.of(ctx).formatFullDate(date),
-                ),
-                subtitle: Text(
-                  hidden
-                      ? '•••'
-                      : CurrencyFormatter.formatPrecise(week.daily[i]),
-                ),
-                onTap: () => Navigator.pop(ctx, date),
-              );
-            },
-          ),
-        ),
-      );
-      if (context.mounted && picked != null)
-        onRange(DateTimeRange(start: picked, end: picked));
+    final now = DateTime.now();
+    final week = WeeklySpending.fromExpenses(widget.expenses, now);
+    final start = DateTime(now.year, now.month, now.day - now.weekday + 1);
+    if (_weekStart != start) {
+      _weekStart = start;
+      _selected = null;
     }
-
+    final days = List.generate(
+      7,
+      (i) => DateTime(start.year, start.month, start.day + i),
+    );
+    final selectedIndex = _selected == null ? -1 : days.indexOf(_selected!);
+    final peak = week.daily.fold<double>(0, (a, b) => b > a ? b : a);
+    final amount = selectedIndex < 0 ? week.total : week.daily[selectedIndex];
+    final duration = AppMotion.duration(context, AppMotion.chart);
+    final dateFormat = MaterialLocalizations.of(context);
     return Material(
       color: colors.surface,
       borderRadius: BorderRadius.circular(20),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: () => onRange(
-          DateTimeRange(
-            start: week.start,
-            end: DateTime(now.year, now.month, monday + 6),
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'This week',
-                      style: theme.textTheme.titleMedium,
-                    ),
-                  ),
-                  Expanded(
-                    child: FittedBox(
-                      alignment: Alignment.centerRight,
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        HomePrivacy.mask(
-                          context,
-                          CurrencyFormatter.formatPrecise(week.total),
-                        ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        selectedIndex < 0
+                            ? 'This week'
+                            : HomePrivacy.mask(
+                                context,
+                                dateFormat.formatMediumDate(
+                                  days[selectedIndex],
+                                ),
+                              ),
                         style: theme.textTheme.titleMedium,
                       ),
-                    ),
+                      Text(
+                        HomePrivacy.mask(
+                          context,
+                          CurrencyFormatter.formatPrecise(amount),
+                        ),
+                        style: theme.textTheme.titleLarge,
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 4),
-                  Icon(
-                    Icons.chevron_right,
-                    color: colors.primary,
-                    semanticLabel: 'View this week’s expenses',
+                ),
+                IconButton(
+                  tooltip: 'View this week’s expenses',
+                  onPressed: () => widget.onRange(
+                    DateTimeRange(start: start, end: days.last),
                   ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              LayoutBuilder(
+                  icon: Icon(Icons.chevron_right, color: colors.primary),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            ChartEntrance(
+              replayOnActivation: false,
+              builder: (context, progress) => LayoutBuilder(
                 builder: (context, bounds) {
-                  final compact =
-                      bounds.maxWidth < 7 * kMinInteractiveDimension;
-                  final chart = Row(
-                    children: [
-                      for (final (i, value) in week.daily.indexed)
-                        Expanded(
-                          child: Builder(
-                            builder: (context) {
-                              final today = i == now.weekday - 1;
-                              final date = DateTime(
-                                now.year,
-                                now.month,
-                                monday + i,
-                              );
-                              return InkWell(
-                                borderRadius: BorderRadius.circular(8),
-                                onTap: () => onRange(
-                                  DateTimeRange(start: date, end: date),
+                  final width = (bounds.maxWidth / 7).clamp(
+                    48.0,
+                    double.infinity,
+                  );
+                  return SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (var i = 0; i < 7; i++)
+                          SizedBox(
+                            width: width,
+                            child: Semantics(
+                              button: true,
+                              selected: i == selectedIndex,
+                              excludeSemantics: true,
+                              label:
+                                  '${dateFormat.formatFullDate(days[i])}, ${HomePrivacy.mask(context, CurrencyFormatter.formatPrecise(week.daily[i]))}',
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: () => setState(
+                                  () => _selected = selectedIndex == i
+                                      ? null
+                                      : days[i],
                                 ),
-                                child: Semantics(
-                                  button: true,
-                                  excludeSemantics: true,
-                                  label: HomePrivacy.mask(
-                                    context,
-                                    '${MaterialLocalizations.of(context).formatFullDate(date)}, ${CurrencyFormatter.formatPrecise(value)}',
+                                child: AnimatedContainer(
+                                  duration: duration,
+                                  curve: AppMotion.curve,
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: i == selectedIndex
+                                        ? colors.primaryContainer
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(12),
                                   ),
                                   child: Column(
                                     children: [
                                       Text(
                                         'MTWTFSS'[i],
-                                        style: theme.textTheme.labelSmall
+                                        style: theme.textTheme.labelSmall,
+                                      ),
+                                      SizedBox(
+                                        height: 10,
+                                        child: Center(
+                                          child:
+                                              days[i].day == now.day &&
+                                                  days[i].month == now.month
+                                              ? Container(
+                                                  width: 5,
+                                                  height: 5,
+                                                  decoration: BoxDecoration(
+                                                    color: colors.primary,
+                                                    shape: BoxShape.circle,
+                                                  ),
+                                                )
+                                              : null,
+                                        ),
+                                      ),
+                                      Text(
+                                        HomePrivacy.mask(
+                                          context,
+                                          '${days[i].day}',
+                                        ),
+                                        style: theme.textTheme.labelLarge
                                             ?.copyWith(
-                                              color: today
+                                              color:
+                                                  days[i].day == now.day &&
+                                                      days[i].month == now.month
                                                   ? colors.primary
-                                                  : colors.onSurfaceVariant,
+                                                  : colors.onSurface,
                                             ),
                                       ),
                                       const SizedBox(height: 6),
-                                      Container(
-                                        alignment: Alignment.center,
-                                        height: MediaQuery.textScalerOf(
-                                          context,
-                                        ).scale(30),
-                                        decoration: today
-                                            ? BoxDecoration(
-                                                shape: BoxShape.circle,
-                                                color: colors.primary,
-                                              )
-                                            : null,
-                                        child: FittedBox(
-                                          fit: BoxFit.scaleDown,
-                                          child: Text(
-                                            HomePrivacy.mask(
-                                              context,
-                                              '${date.day}',
-                                            ),
-                                            style: theme.textTheme.labelLarge
-                                                ?.copyWith(
-                                                  color: today
-                                                      ? colors.onPrimary
-                                                      : colors.onSurface,
-                                                ),
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 8),
                                       SizedBox(
-                                        height: peak > 0 ? 44 : 4,
+                                        height: 44,
                                         child: Align(
                                           alignment: Alignment.bottomCenter,
-                                          child: AnimatedContainer(
-                                            duration: AppMotion.duration(
-                                              context,
-                                              AppMotion.chart,
-                                            ),
-                                            curve: AppMotion.curve,
-                                            width: 18,
-                                            height: value > 0 && peak > 0
-                                                ? 4 + 40 * value / peak
-                                                : 3,
-                                            decoration: BoxDecoration(
-                                              borderRadius:
-                                                  BorderRadius.circular(4),
-                                              color: value > 0
-                                                  ? colors.primary.withValues(
-                                                      alpha: today ? 1 : .72,
-                                                    )
-                                                  : colors.onSurface.withValues(
-                                                      alpha: .17,
-                                                    ),
+                                          child: ChartEntrance.bar(
+                                            progress: progress,
+                                            index: i,
+                                            child: AnimatedContainer(
+                                              duration: duration,
+                                              curve: AppMotion.curve,
+                                              width: 18,
+                                              height:
+                                                  peak > 0 && week.daily[i] > 0
+                                                  ? 4 +
+                                                        40 *
+                                                            week.daily[i] /
+                                                            peak
+                                                  : 3,
+                                              decoration: BoxDecoration(
+                                                borderRadius:
+                                                    BorderRadius.circular(4),
+                                                color: i == selectedIndex
+                                                    ? colors.primary
+                                                    : week.daily[i] > 0
+                                                    ? colors.primary.withValues(
+                                                        alpha: .65,
+                                                      )
+                                                    : colors.onSurface
+                                                          .withValues(
+                                                            alpha: .17,
+                                                          ),
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -204,27 +206,16 @@ class WeeklySpendingCard extends StatelessWidget {
                                     ],
                                   ),
                                 ),
-                              );
-                            },
+                              ),
+                            ),
                           ),
-                        ),
-                    ],
-                  );
-                  if (!compact) return chart;
-                  return Semantics(
-                    button: true,
-                    label: 'Choose a day to view spending',
-                    onTap: chooseDay,
-                    excludeSemantics: true,
-                    child: InkWell(
-                      onTap: chooseDay,
-                      child: ExcludeFocus(child: IgnorePointer(child: chart)),
+                      ],
                     ),
                   );
                 },
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

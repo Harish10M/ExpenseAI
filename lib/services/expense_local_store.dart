@@ -6,6 +6,23 @@ import '../models/expense.dart';
 
 enum ExpenseSyncOperationType { upsert, delete }
 
+/// Only explicit server tombstones can delete local rows during delta sync.
+class ExpenseChanges {
+  final expenses = <Expense>[];
+  final deleted = <String, int>{};
+  DateTime? latest;
+
+  void add(Map<String, dynamic> row) {
+    final time = DateTime.parse(row['updated_at'] as String).toUtc();
+    if (latest == null || time.isAfter(latest!)) latest = time;
+    if (row['deleted_at'] == null) {
+      expenses.add(Expense.fromJson(row));
+    } else {
+      deleted[row['id'] as String] = (row['revision'] as num).toInt();
+    }
+  }
+}
+
 class ExpenseSyncOperation {
   const ExpenseSyncOperation({
     required this.id,
@@ -51,7 +68,7 @@ class ExpenseSyncOperation {
     'expense': expensePayload,
   };
 }
-
+
 class ExpenseLocalState {
   const ExpenseLocalState({
     required this.expenses,
@@ -63,7 +80,9 @@ class ExpenseLocalState {
 }
 
 /// Legacy compatibility utility. Production writes use ExpenseRepository.
-@Deprecated('Use ExpenseRepository; retained for legacy fixture compatibility only')
+@Deprecated(
+  'Use ExpenseRepository; retained for legacy fixture compatibility only',
+)
 class ExpenseLocalStore {
   static const _version = 1;
 
@@ -78,17 +97,23 @@ class ExpenseLocalStore {
 
     try {
       final json = jsonDecode(raw) as Map<String, dynamic>;
-      final expenses = (json['expenses'] as List<dynamic>? ?? const [])
-          .map((item) =>
-              Expense.fromJson(Map<String, dynamic>.from(item as Map)))
-          .toList()
-        ..sort((a, b) => b.date.compareTo(a.date));
-      final operations = (json['pending_operations'] as List<dynamic>? ??
-              const [])
-          .map((item) => ExpenseSyncOperation.fromJson(
-              Map<String, dynamic>.from(item as Map)))
-          .toList()
-        ..sort((a, b) => a.queuedAt.compareTo(b.queuedAt));
+      final expenses =
+          (json['expenses'] as List<dynamic>? ?? const [])
+              .map(
+                (item) =>
+                    Expense.fromJson(Map<String, dynamic>.from(item as Map)),
+              )
+              .toList()
+            ..sort((a, b) => b.date.compareTo(a.date));
+      final operations =
+          (json['pending_operations'] as List<dynamic>? ?? const [])
+              .map(
+                (item) => ExpenseSyncOperation.fromJson(
+                  Map<String, dynamic>.from(item as Map),
+                ),
+              )
+              .toList()
+            ..sort((a, b) => a.queuedAt.compareTo(b.queuedAt));
       return ExpenseLocalState(
         expenses: expenses,
         pendingOperations: operations,
@@ -109,8 +134,9 @@ class ExpenseLocalStore {
       _key(userId),
       jsonEncode({
         'expenses': expenses.map((expense) => expense.toJson()).toList(),
-        'pending_operations':
-            pendingOperations.map((operation) => operation.toJson()).toList(),
+        'pending_operations': pendingOperations
+            .map((operation) => operation.toJson())
+            .toList(),
       }),
     );
   }

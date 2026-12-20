@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 /// Timing shared by the Android shell and its sheets.
 abstract final class AppMotion {
   static const feedback = Duration(milliseconds: 160);
-  static const page = Duration(milliseconds: 260);
-  static const exit = Duration(milliseconds: 200);
-  static const chart = Duration(milliseconds: 360);
+  static const page = Duration(milliseconds: 340);
+  static const exit = Duration(milliseconds: 220);
+  static const chart = Duration(milliseconds: 520);
   static const curve = Curves.easeOutCubic;
+  static const entranceCurve = Cubic(.18, .86, .26, 1);
 
   static Duration duration(
     BuildContext context, [
@@ -17,6 +19,148 @@ abstract final class AppMotion {
       MediaQuery.disableAnimationsOf(context)
       ? AnimationStyle.noAnimation
       : const AnimationStyle(duration: page, reverseDuration: exit);
+}
+
+/// One finite timeline per chart, replayed when its tab becomes visible.
+class ChartEntrance extends StatefulWidget {
+  const ChartEntrance({
+    super.key,
+    required this.builder,
+    this.replayOnActivation = true,
+    this.revision,
+  });
+
+  final Widget Function(BuildContext context, Animation<double> progress)
+  builder;
+  final bool replayOnActivation;
+  final Object? revision;
+
+  static const _duration = Duration(milliseconds: 1550);
+  static final _spring = TweenSequence<double>([
+    TweenSequenceItem(tween: Tween(begin: 0, end: 1.12), weight: 69),
+    TweenSequenceItem(tween: Tween(begin: 1.12, end: .97), weight: 16),
+    TweenSequenceItem(tween: Tween(begin: .97, end: 1), weight: 15),
+  ]);
+
+  static Widget bar({
+    required Animation<double> progress,
+    required int index,
+    Axis axis = Axis.vertical,
+    required Widget child,
+  }) {
+    final horizontal = axis == Axis.horizontal;
+    final delay = horizontal ? 125 : 85;
+    final length = horizontal ? 800 : 850;
+    return AnimatedBuilder(
+      animation: progress,
+      child: child,
+      builder: (context, child) {
+        final elapsed = progress.value * _duration.inMilliseconds;
+        final t = ((elapsed - index.clamp(0, 6) * delay) / length).clamp(
+          0.0,
+          1.0,
+        );
+        final eased = AppMotion.entranceCurve.transform(t);
+        final scale = horizontal ? eased : _spring.transform(eased);
+        return Transform.scale(
+          alignment: horizontal
+              ? AlignmentDirectional.centerStart
+              : Alignment.bottomCenter,
+          scaleX: horizontal ? scale : 1,
+          scaleY: horizontal ? 1 : scale,
+          transformHitTests: false,
+          child: child,
+        );
+      },
+    );
+  }
+
+  @override
+  State<ChartEntrance> createState() => _ChartEntranceState();
+}
+
+class _ChartEntranceState extends State<ChartEntrance>
+    with SingleTickerProviderStateMixin {
+  late final _progress = AnimationController(
+    vsync: this,
+    duration: ChartEntrance._duration,
+    value: 1,
+  );
+  bool _visible = false;
+  bool _waitingForViewport = false;
+  bool _checkScheduled = false;
+  bool _pendingEntrance = true;
+  ScrollPosition? _scroll;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final scroll = Scrollable.maybeOf(context)?.position;
+    if (scroll != _scroll) {
+      _scroll?.removeListener(_scheduleVisibilityCheck);
+      _scroll = scroll;
+      _scroll?.addListener(_scheduleVisibilityCheck);
+    }
+    final visible =
+        TickerMode.of(context) && !MediaQuery.disableAnimationsOf(context);
+    if (visible &&
+        !_visible &&
+        (_pendingEntrance || widget.replayOnActivation)) {
+      _prepareEntrance();
+    } else if (!visible) {
+      _waitingForViewport = false;
+      _progress.value = 1;
+    }
+    _visible = visible;
+  }
+
+  @override
+  void didUpdateWidget(ChartEntrance oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.revision != widget.revision) {
+      _pendingEntrance = true;
+      if (_visible) _prepareEntrance();
+    }
+  }
+
+  void _prepareEntrance() {
+    _progress.value = 0;
+    _waitingForViewport = true;
+    _scheduleVisibilityCheck();
+  }
+
+  void _scheduleVisibilityCheck() {
+    if (_checkScheduled || !_waitingForViewport) return;
+    _checkScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkScheduled = false;
+      if (!mounted || !_waitingForViewport) return;
+      final chart = context.findRenderObject();
+      if (chart == null || !chart.attached) return;
+      final viewport = RenderAbstractViewport.maybeOf(chart);
+      if (viewport != null) {
+        final bounds = MatrixUtils.transformRect(
+          chart.getTransformTo(viewport),
+          chart.paintBounds,
+        );
+        final overlap = bounds.intersect(viewport.paintBounds);
+        if (overlap.isEmpty || overlap.height < bounds.height * .02) return;
+      }
+      _waitingForViewport = false;
+      _pendingEntrance = false;
+      _progress.forward();
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll?.removeListener(_scheduleVisibilityCheck);
+    _progress.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _progress);
 }
 
 /// Animate only the incoming content. Never retain stale amounts or controls.
@@ -187,7 +331,7 @@ class _MotionTabsState extends State<MotionTabs>
     with SingleTickerProviderStateMixin {
   late final _controller = AnimationController(
     vsync: this,
-    duration: AppMotion.exit,
+    duration: const Duration(milliseconds: 490),
     value: 1,
   );
   double _direction = 1;
@@ -215,12 +359,14 @@ class _MotionTabsState extends State<MotionTabs>
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, child) {
-        final t = reduced ? 1.0 : AppMotion.curve.transform(_controller.value);
+        final t = reduced
+            ? 1.0
+            : AppMotion.entranceCurve.transform(_controller.value);
         return Opacity(
-          opacity: .65 + .35 * t,
+          opacity: .25 + .75 * t,
           child: Transform.translate(
-            offset: Offset(_direction * 12 * (1 - t), 0),
-            child: child,
+            offset: Offset(_direction * 42 * (1 - t), 0),
+            child: Transform.scale(scale: .98 + .02 * t, child: child),
           ),
         );
       },

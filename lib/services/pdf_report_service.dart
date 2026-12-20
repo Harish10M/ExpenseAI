@@ -1,6 +1,7 @@
 import 'monthly_stats.dart';
 import '../models/category.dart';
 import 'dart:typed_data';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -44,6 +45,13 @@ class PdfReportService {
     required double healthScore,
   }) async {
     final doc = pw.Document();
+    final markBytes = await rootBundle.load(AppStrings.appMarkAsset);
+    final mark = pw.MemoryImage(
+      markBytes.buffer.asUint8List(
+        markBytes.offsetInBytes,
+        markBytes.lengthInBytes,
+      ),
+    );
     final monthName = DateFormat('MMMM yyyy').format(DateTime(year, month));
     final fmt = NumberFormat.currency(symbol: currency, decimalDigits: 2);
 
@@ -94,7 +102,7 @@ class PdfReportService {
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.all(32),
-        header: (context) => _buildHeader(monthName, primaryColor),
+        header: (context) => _buildHeader(monthName, primaryColor, mark),
         footer: (context) => _buildFooter(context, darkGray),
         build: (context) => [
           pw.SizedBox(height: 16),
@@ -169,7 +177,11 @@ class PdfReportService {
     return doc.save();
   }
 
-  static pw.Widget _buildHeader(String monthName, PdfColor primaryColor) {
+  static pw.Widget _buildHeader(
+    String monthName,
+    PdfColor primaryColor,
+    pw.ImageProvider mark,
+  ) {
     return pw.Container(
       padding: const pw.EdgeInsets.only(bottom: 12),
       decoration: pw.BoxDecoration(
@@ -181,13 +193,19 @@ class PdfReportService {
           pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
-              pw.Text(
-                AppStrings.appName,
-                style: pw.TextStyle(
-                  fontSize: 22,
-                  fontWeight: pw.FontWeight.bold,
-                  color: primaryColor,
-                ),
+              pw.Row(
+                children: [
+                  pw.Image(mark, width: 25, height: 25),
+                  pw.SizedBox(width: 5),
+                  pw.Text(
+                    AppStrings.appName,
+                    style: pw.TextStyle(
+                      fontSize: 22,
+                      fontWeight: pw.FontWeight.bold,
+                      color: primaryColor,
+                    ),
+                  ),
+                ],
               ),
               pw.Text(
                 'Monthly Financial Report',

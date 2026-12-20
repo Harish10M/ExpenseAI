@@ -55,7 +55,30 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (m) async {
+      await m.createAll();
+      await _installSyncSupport();
+    },
+    onUpgrade: (m, from, to) async {
+      if (from < 2) await _installSyncSupport();
+    },
+  );
+
+  Future<void> _installSyncSupport() async {
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS outbox_order ON local_outbox(sequence)',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS outbox_entity ON local_outbox(expense_id, sequence)',
+    );
+    await customStatement(
+      'CREATE TABLE IF NOT EXISTS sync_cursor (id INTEGER PRIMARY KEY CHECK(id=1), watermark TEXT NOT NULL, reconciled INTEGER NOT NULL)',
+    );
+  }
 
   static Future<AppDatabase> openForAccount(
     String userId, {

@@ -41,9 +41,28 @@ fun configureAndroid() = android {
         multiDexEnabled = true
     }
 
+    // Production signing uses private credentials from the build environment.
+    // A personal update needs the same certificate as the installed test app.
+    val personalUpdate = providers.gradleProperty("kharchuPersonalUpdate").orNull == "true"
+    val keyPath = providers.environmentVariable("KHARCHU_KEYSTORE").orNull
+    val releaseKey = when {
+        personalUpdate || isStage1TestBuild -> signingConfigs.getByName("debug")
+        !keyPath.isNullOrBlank() -> signingConfigs.create("production") {
+            storeFile = file(keyPath)
+            storePassword = providers.environmentVariable("KHARCHU_STORE_PASSWORD").get()
+            keyAlias = providers.environmentVariable("KHARCHU_KEY_ALIAS").get()
+            keyPassword = providers.environmentVariable("KHARCHU_KEY_PASSWORD").get()
+        }
+        else -> null
+    }
+    if (releaseKey == null) {
+        tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+            doFirst { error("A private KHARCHU_KEYSTORE and signing credentials are required for production.") }
+        }
+    }
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = releaseKey
         }
     }
 }

@@ -1,10 +1,35 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../services/supabase_service.dart';
 import '../../utils/constants.dart';
 
+enum SignupOutcome { confirmationRequired, signedIn, incomplete }
+
+typedef SignupRequest =
+    Future<SignupOutcome> Function(String email, String password, String name);
+
+Future<SignupOutcome> _requestSignup(
+  String email,
+  String password,
+  String name,
+) async {
+  final response = await SupabaseService.client.auth.signUp(
+    email: email,
+    password: password,
+    data: {'full_name': name},
+  );
+  if (response.session != null) return SignupOutcome.signedIn;
+  return response.user != null
+      ? SignupOutcome.confirmationRequired
+      : SignupOutcome.incomplete;
+}
+
 class SignupScreen extends StatefulWidget {
-  const SignupScreen({super.key});
+  const SignupScreen({super.key, this.request, this.provisionProfile});
+  final SignupRequest? request;
+  final Future<void> Function()? provisionProfile;
 
   @override
   State<SignupScreen> createState() => _SignupScreenState();
@@ -21,6 +46,15 @@ class _SignupScreenState extends State<SignupScreen>
   bool _obscurePassword = true;
   bool _obscureConfirm = true;
   String? _error;
+  String? _confirmationEmail;
+
+  Future<void> _provisionProfile() async {
+    try {
+      await (widget.provisionProfile ?? SupabaseService.ensureProfile)();
+    } catch (_) {
+      // A later sign-in retries provisioning without repeating signup.
+    }
+  }
 
   // ── Animation controllers ────────────────────────────────────────────────
   late AnimationController _entranceCtrl;
@@ -124,23 +158,38 @@ class _SignupScreenState extends State<SignupScreen>
   }
 
   Future<void> _signUp() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_isLoading ||
+        _confirmationEmail != null ||
+        !_formKey.currentState!.validate())
+      return;
+    final email = _emailCtrl.text.trim();
+    final name = _nameCtrl.text.trim();
+    FocusScope.of(context).unfocus();
     setState(() {
       _isLoading = true;
       _error = null;
     });
     try {
-      final res = await SupabaseService.client.auth.signUp(
-        email: _emailCtrl.text.trim(),
-        password: _passwordCtrl.text,
-        data: {'full_name': _nameCtrl.text.trim()},
+      final outcome = await (widget.request ?? _requestSignup)(
+        email,
+        _passwordCtrl.text,
+        name,
       );
-      if (res.user != null) {
-        await SupabaseService.client.from('profiles').upsert({
-          'id': res.user!.id,
-          'email': _emailCtrl.text.trim(),
-          'full_name': _nameCtrl.text.trim(),
-        });
+      if (!mounted) return;
+      if (outcome == SignupOutcome.signedIn) {
+        // The auth gate handles onboarding. Profile writes can be retried at sign-in.
+        unawaited(_provisionProfile());
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Account created')));
+        if (Navigator.of(context).canPop()) Navigator.of(context).pop();
+      } else if (outcome == SignupOutcome.confirmationRequired) {
+        setState(() => _confirmationEmail = email);
+      } else {
+        setState(
+          () => _error =
+              'Account creation could not be completed. Please try signing in or try again.',
+        );
       }
     } on AuthException catch (e) {
       if (mounted) {
@@ -161,6 +210,42 @@ class _SignupScreenState extends State<SignupScreen>
 
   @override
   Widget build(BuildContext context) {
+    if (_confirmationEmail != null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.mark_email_read_outlined,
+                    size: 48,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Check your email to finish creating your account',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(_confirmationEmail!, textAlign: TextAlign.center),
+                  const SizedBox(height: 24),
+                  FilledButton(
+                    onPressed: () =>
+                        Navigator.of(context).pop(_confirmationEmail),
+                    child: const Text('Back to sign in'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.transparent,

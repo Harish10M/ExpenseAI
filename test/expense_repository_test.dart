@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +23,119 @@ void main() {
     repository = ExpenseRepository('a', AppDatabase(NativeDatabase.memory()));
   });
   tearDown(() => repository.close());
+  test(
+    'v1 ledger upgrade retains offline work and installs queue indexes',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('ledger-upgrade');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/ledger.sqlite');
+      final db = AppDatabase(NativeDatabase(file));
+      final old = ExpenseRepository('a', db);
+      await old.save(expense('draft', 23));
+      await db.customStatement('DROP TABLE sync_cursor');
+      await db.customStatement('DROP INDEX outbox_order');
+      await db.customStatement('DROP INDEX outbox_entity');
+      await db.customStatement('PRAGMA user_version=1');
+      await old.close();
+      final upgraded = ExpenseRepository(
+        'a',
+        AppDatabase(NativeDatabase(file)),
+      );
+      addTearDown(upgraded.close);
+      expect(await upgraded.syncSince(), isNull);
+      expect((await upgraded.read()).expenses.single.amount, 23);
+      expect((await upgraded.nextReady(DateTime.now()))!.expenseId, 'draft');
+      expect(
+        await upgraded.database
+            .customSelect(
+              "SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'outbox_%'",
+            )
+            .get(),
+        hasLength(2),
+      );
+    },
+  );
+
+  test(
+    'incremental sync skips unchanged rows, applies explicit deletes and preserves pending edits',
+    () async {
+      final time = DateTime.utc(2026, 12, 17);
+      final initial = ExpenseChanges();
+      for (final id in ['a', 'b', 'c']) {
+        initial.add({
+          ...expense(id, 30).toJson(),
+          'updated_at': time.toIso8601String(),
+          'revision': 1,
+        });
+      }
+      Future<ExpenseLocalState?> merge(
+        ExpenseChanges changes, {
+        bool full = false,
+      }) => repository.mergeChanges(
+        changes,
+        repository.generation,
+        reconcile: full,
+      );
+      expect((await merge(initial, full: true))!.expenses, hasLength(3));
+      expect(
+        await repository.syncSince(),
+        time.subtract(const Duration(minutes: 2)),
+      );
+      expect(await merge(initial), isNull);
+      await repository.save(expense('a', 40));
+      final delta = ExpenseChanges();
+      for (final id in ['a', 'b']) {
+        delta.add({
+          'id': id,
+          'revision': 2,
+          'deleted_at': 'deleted',
+          'updated_at': time.add(const Duration(hours: 1)).toIso8601String(),
+        });
+      }
+      final changed = await merge(delta);
+      expect(changed!.expenses.map((e) => e.id), unorderedEquals(['a', 'c']));
+      expect(changed.expenses.firstWhere((e) => e.id == 'a').amount, 40);
+      expect(await merge(delta), isNull);
+    },
+  );
+
+  test(
+    'stale response cannot move the cursor or delete a newer edit',
+    () async {
+      final old = repository.generation;
+      await repository.save(expense('new', 45));
+      final stale = ExpenseChanges()..latest = DateTime.now().toUtc();
+      stale.deleted['new'] = 5;
+      expect(
+        await repository.mergeChanges(stale, old, reconcile: true),
+        isNull,
+      );
+      expect(await repository.syncSince(), isNull);
+      expect((await repository.read()).expenses.single.amount, 45);
+    },
+  );
+
+  test('queue respects blocked edits and sends other expenses first', () async {
+    await repository.save(expense('a', 20));
+    await repository.save(expense('a', 21));
+    await repository.save(expense('b', 22));
+    final now = DateTime.now().toUtc();
+    final first = (await repository.nextReady(now))!;
+    await repository.recordFailure(
+      first,
+      const SocketException('offline'),
+      now,
+    );
+    expect((await repository.nextReady(now))!.expenseId, 'b');
+    expect(
+      (await repository.nextReady(now.add(const Duration(minutes: 1))))!.id,
+      first.id,
+    );
+    final op = (await repository.read()).pendingOperations.first;
+    await repository.acknowledgeQueued(op, 1);
+    expect(await repository.prepare((await repository.nextReady(now))!), 1);
+    expect(await repository.attentionCount(), 0);
+  });
   test(
     'corrections hold future matches only for that source and can be undone',
     () async {

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../utils/motion.dart';
 
 /// A labeled floating dock with a moving selection pill and a separate Add action.
 class BottomNav extends StatelessWidget {
@@ -29,7 +30,7 @@ class BottomNav extends StatelessWidget {
     final colors = theme.colorScheme;
     final motion = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
-        : const Duration(milliseconds: 240);
+        : AppMotion.page;
     final inset = MediaQuery.sizeOf(context).width < 340 ? 8.0 : 18.0;
     final outerRadius = BorderRadius.circular(42);
     final selectionRadius = BorderRadius.circular(34);
@@ -182,11 +183,36 @@ class BottomNav extends StatelessWidget {
                                     size: 28,
                                   ),
                                 )
-                              : CustomPaint(
-                                  size: const Size(26, 26),
-                                  painter: _DockIconPainter(
-                                    glyph,
-                                    color ?? foreground,
+                              : TweenAnimationBuilder<double>(
+                                  key: ValueKey(selected),
+                                  tween: Tween<double>(
+                                    begin: selected && motion != Duration.zero
+                                        ? 0
+                                        : 1,
+                                    end: 1,
+                                  ),
+                                  duration: motion == Duration.zero
+                                      ? Duration.zero
+                                      : const Duration(milliseconds: 460),
+                                  curve: AppMotion.entranceCurve,
+                                  builder: (context, t, child) {
+                                    final lift = 4 * (1 - (2 * t - 1).abs());
+                                    return Transform.translate(
+                                      offset: Offset(0, -lift),
+                                      child: Transform.scale(
+                                        scale: t < .5
+                                            ? .75 + t * .96
+                                            : 1.23 - (t - .5) * .46,
+                                        child: child,
+                                      ),
+                                    );
+                                  },
+                                  child: CustomPaint(
+                                    size: const Size(26, 26),
+                                    painter: _DockIconPainter(
+                                      glyph,
+                                      color ?? foreground,
+                                    ),
                                   ),
                                 ),
                         ),

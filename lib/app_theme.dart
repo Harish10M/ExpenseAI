@@ -220,7 +220,7 @@ class AppTheme {
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           minimumSize: const Size(48, 48),
-          foregroundColor: AppColors.primaryStart,
+          foregroundColor: scheme.primary,
           textStyle: TextStyle(
             fontFamily: 'Outfit',
             fontWeight: FontWeight.w600,

@@ -55,6 +55,9 @@ unlinked_spec.ds
 **/android/local.properties
 **/android/**/GeneratedPluginRegistrant.java
 **/android/key.properties
+*.keystore
+*.jks
+*.p12
 *.jks
 
 # iOS/XCode related

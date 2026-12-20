@@ -50,12 +50,21 @@ class _AppBootstrapState extends State<_AppBootstrap>
     with SingleTickerProviderStateMixin {
   late final AnimationController _launch = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 480),
+    duration: StartupSplash.entranceDuration,
   );
   @override
   void initState() {
     super.initState();
-    _launch.forward();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _playLaunch());
+  }
+
+  Future<void> _playLaunch() async {
+    if (!mounted) return;
+    await Future.wait([
+      WidgetsBinding.instance.waitUntilFirstFrameRasterized,
+      precacheImage(StartupSplash.mark, context),
+    ]);
+    if (mounted) _launch.forward();
   }
 
   @override
@@ -68,16 +77,20 @@ class _AppBootstrapState extends State<_AppBootstrap>
 
   Future<void> _initialize() async {
     await SupabaseService.initialize();
-    try {
-      await Firebase.initializeApp();
-      await DiagnosticsService.initialize();
-      await PushNotificationService.initialize();
-    } catch (_) {}
+    unawaited(PushNotificationService.start(_initializeMessaging));
 
     FlutterError.onError = (details) {
       if (kDebugMode) FlutterError.presentError(details);
       unawaited(DiagnosticsService.record(DiagnosticCode.uncaughtFailure));
     };
+  }
+
+  static Future<void> _initializeMessaging() async {
+    await Firebase.initializeApp();
+    await Future.wait([
+      DiagnosticsService.initialize(),
+      PushNotificationService.initialize(),
+    ]);
   }
 
   @override
@@ -224,15 +237,24 @@ class _AuthGateState extends State<AuthGate> {
         }
 
         final session = snapshot.data?.session;
-        if (session == null) return const Reveal(child: LoginScreen());
+        return AnimatedBuilder(
+          animation: widget.launch,
+          builder: (context, _) {
+            if (widget.launch.value < 1 &&
+                !MediaQuery.disableAnimationsOf(context)) {
+              return StartupSplash(progress: widget.launch);
+            }
+            if (session == null) return const Reveal(child: LoginScreen());
 
-        if (_showOnboarding == true) {
-          return OnboardingScreen(
-            onComplete: () => setState(() => _showOnboarding = false),
-          );
-        }
+            if (_showOnboarding == true) {
+              return OnboardingScreen(
+                onComplete: () => setState(() => _showOnboarding = false),
+              );
+            }
 
-        return const LockScreen(child: Reveal(child: AppShell()));
+            return const LockScreen(child: Reveal(child: AppShell()));
+          },
+        );
       },
     );
   }

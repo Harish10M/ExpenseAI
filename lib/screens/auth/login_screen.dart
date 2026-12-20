@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../services/supabase_service.dart';
 import '../../utils/constants.dart';
+import '../../widgets/kharchu_wordmark.dart';
 import 'login_background.dart';
 import 'signup_screen.dart';
 
@@ -44,6 +45,7 @@ class _LoginScreenState extends State<LoginScreen> {
         email: _emailController.text.trim(),
         password: _passwordController.text,
       );
+      SupabaseService.ensureProfile();
       if (mounted) TextInput.finishAutofillContext();
     } on AuthException catch (error) {
       if (mounted) setState(() => _error = error.message);
@@ -104,26 +106,11 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Image.asset(
-                                AppStrings.appMarkAsset,
-                                width: 26,
-                                height: 26,
-                                excludeFromSemantics: true,
-                              ),
-                              const SizedBox(width: 8),
-                              Flexible(
-                                child: Text(
-                                  AppStrings.appName,
-                                  style: textTheme.titleMedium?.copyWith(
-                                    color: colors.onSurface,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                            ],
+                          Center(
+                            child: KharchuWordmark(
+                              size: 29,
+                              color: colors.onSurface,
+                            ),
                           ),
                           const SizedBox(height: 12),
                           Semantics(
@@ -279,11 +266,17 @@ class _LoginScreenState extends State<LoginScreen> {
                             child: TextButton(
                               onPressed: _isLoading
                                   ? null
-                                  : () => Navigator.of(context).push<void>(
-                                      sharedAxisRoute<void>(
-                                        const SignupScreen(),
-                                      ),
-                                    ),
+                                  : () async {
+                                      final email = await Navigator.of(context)
+                                          .push<String>(
+                                            sharedAxisRoute<String>(
+                                              const SignupScreen(),
+                                            ),
+                                          );
+                                      if (mounted && email != null) {
+                                        _emailController.text = email;
+                                      }
+                                    },
                               style: TextButton.styleFrom(
                                 foregroundColor: colors.primary,
                                 minimumSize: const Size(48, 48),

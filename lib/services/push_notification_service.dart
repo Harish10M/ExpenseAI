@@ -15,6 +15,11 @@ Future<void> _firebaseBackgroundHandler(RemoteMessage message) async {
 }
 
 class PushNotificationService {
+  static Future<void>? _ready;
+  static Future<void> start(Future<void> Function() setup) =>
+      _ready ??= setup().catchError((Object _) {
+        // Optional messaging must never block access to the local ledger.
+      });
   static final _local = FlutterLocalNotificationsPlugin();
   static FirebaseMessaging? _fcm;
 
@@ -27,13 +32,16 @@ class PushNotificationService {
   static const _txChannelId = 'transaction_alerts';
   static const _reminderChannelId = 'daily_reminder';
 
-  static Future<bool> requestReminders() async =>
-      await _local
-          .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin
-          >()
-          ?.requestNotificationsPermission() ??
-      false;
+  static Future<bool> requestReminders() async {
+    await _ready;
+    return await _local
+            .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin
+            >()
+            ?.requestNotificationsPermission() ??
+        false;
+  }
+
   static Future<void> _queue = Future.value();
   static int _generation = 0;
   static String? _scheduled;
@@ -43,6 +51,7 @@ class PushNotificationService {
     final generation = ++_generation;
     return _queue = _queue
         .then((_) async {
+          await _ready;
           if (generation != _generation) return;
           billScheduleFailed = false;
           final now = DateTime.now();
@@ -98,7 +107,7 @@ class PushNotificationService {
     tz.initializeTimeZones();
 
     // ── Local notifications setup ────────────────────────────────────────
-    const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const androidInit = AndroidInitializationSettings('kharchu_notification');
     const iosInit = DarwinInitializationSettings(
       requestAlertPermission: true,
       requestBadgePermission: true,
@@ -201,12 +210,13 @@ class PushNotificationService {
     required String channelId,
     String? payload,
   }) async {
+    await _ready;
     final androidDetails = AndroidNotificationDetails(
       channelId,
       channelId,
       importance: Importance.high,
       priority: Priority.high,
-      icon: '@mipmap/ic_launcher',
+      icon: 'kharchu_notification',
     );
     await _local.show(
       id,
@@ -323,6 +333,7 @@ class PushNotificationService {
     required double vsLastWeek,
     required String currency,
   }) async {
+    await _ready;
     final now = tz.TZDateTime.now(tz.local);
     // Find next Sunday at 9 AM
     var scheduledDate = tz.TZDateTime(
@@ -352,7 +363,7 @@ class PushNotificationService {
           'Weekly Summary',
           importance: Importance.defaultImportance,
           priority: Priority.defaultPriority,
-          icon: '@mipmap/ic_launcher',
+          icon: 'kharchu_notification',
         ),
       ),
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
@@ -365,6 +376,7 @@ class PushNotificationService {
   // ── Daily reminder (optional) ────────────────────────────────────────────
 
   static Future<void> scheduleDailyReminder(TimeOfDay time) async {
+    await _ready;
     final now = tz.TZDateTime.now(tz.local);
     var scheduledDate = tz.TZDateTime(
       tz.local,
@@ -388,7 +400,7 @@ class PushNotificationService {
           _reminderChannelId,
           'Daily Reminder',
           importance: Importance.low,
-          icon: '@mipmap/ic_launcher',
+          icon: 'kharchu_notification',
         ),
       ),
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
@@ -399,6 +411,7 @@ class PushNotificationService {
   }
 
   static Future<void> cancelDailyReminder() async {
+    await _ready;
     await _local.cancel(4001);
   }
 

@@ -685,10 +685,16 @@ class ExpenseProvider extends ChangeNotifier with WidgetsBindingObserver {
       unawaited(checkTracking());
       final generation = repository.generation;
       try {
-        final remote = await _service.getExpenses(expectedUserId: userId);
+        final since = await repository.syncSince();
         if (!_current(epoch, userId)) return;
-        final merged = await repository.refresh(remote, generation);
-        if (_current(epoch, userId)) _publish(merged);
+        final remote = await _service.getChanges(userId, since);
+        if (!_current(epoch, userId)) return;
+        final merged = await repository.mergeChanges(
+          remote,
+          generation,
+          reconcile: since == null,
+        );
+        if (merged != null && _current(epoch, userId)) _publish(merged);
       } catch (_) {
         if (_current(epoch, userId)) {
           _loadError = 'Could not refresh transactions. Showing saved data.';
@@ -781,6 +787,7 @@ class ExpenseProvider extends ChangeNotifier with WidgetsBindingObserver {
     final userId = repository.userId;
     if (!_current(epoch, userId)) return;
     _isSyncing = true;
+    var acknowledged = false;
     _syncError = null;
     notifyListeners();
     try {
@@ -799,11 +806,8 @@ class ExpenseProvider extends ChangeNotifier with WidgetsBindingObserver {
             userId,
           );
           if (!_current(epoch, userId)) return;
-          final saved = await repository.acknowledge(
-            operation,
-            revision: revision,
-          );
-          if (_current(epoch, userId)) _publish(saved);
+          await repository.acknowledgeQueued(operation, revision);
+          acknowledged = true;
         } catch (error) {
           if (!_current(epoch, userId)) return;
           await repository.recordFailure(row, error, DateTime.now().toUtc());
@@ -817,7 +821,13 @@ class ExpenseProvider extends ChangeNotifier with WidgetsBindingObserver {
     } finally {
       if (_current(epoch, userId)) {
         try {
-          _attentionCount = await repository.attentionCount();
+          if (acknowledged) {
+            final saved = await repository.read();
+            if (!_current(epoch, userId)) return;
+            _publish(saved);
+          }
+          final count = await repository.attentionCount();
+          if (_current(epoch, userId)) _attentionCount = count;
         } catch (_) {
           if (_current(epoch, userId))
             _syncError =

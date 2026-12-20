@@ -15,8 +15,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:expense_tracker/utils/motion.dart';
+import 'package:expense_tracker/widgets/spending_hero.dart';
 import 'package:expense_tracker/screens/startup_splash.dart';
-import 'package:expense_tracker/utils/constants.dart';
 
 Widget wrap(Widget child, {bool reduced = false}) => MaterialApp(
   home: Builder(
@@ -72,6 +72,122 @@ class PlanningFixture extends ReferenceExpenses {
 }
 
 void main() {
+  for (final reduced in [false, true]) {
+    testWidgets('Spending hero preserves exact paise on entry ($reduced)', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        wrap(
+          Scaffold(
+            body: SpendingHero(
+              title: 'Spent this cycle',
+              amount: 1234.56,
+              action: 'View activity',
+              onAction: () {},
+            ),
+          ),
+          reduced: reduced,
+        ),
+      );
+      expect(find.text('₹1,234.56'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.text('₹1,234.56'), findsOneWidget);
+    });
+  }
+  testWidgets('spending wave loops independently of spending updates', (
+    tester,
+  ) async {
+    var visible = true;
+    var amount = 1234.56;
+    var spendingRevision = 0;
+    late StateSetter changeVisibility;
+    await tester.pumpWidget(
+      wrap(
+        Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) {
+              changeVisibility = setState;
+              return TickerMode(
+                enabled: visible,
+                child: SpendingCardSurface(
+                  animateWave: true,
+                  child: SpendingHero(
+                    title: 'Spent this cycle',
+                    amount: amount,
+                    action: 'View activity',
+                    onAction: () {},
+                    spendingRevision: spendingRevision,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    expect(tester.binding.hasScheduledFrame, isTrue);
+    await tester.pump(const Duration(seconds: 15));
+    expect(tester.binding.hasScheduledFrame, isTrue);
+    expect(find.text('₹1,234.56'), findsOneWidget);
+
+    changeVisibility(() => visible = false);
+    await tester.pumpAndSettle();
+    expect(tester.binding.hasScheduledFrame, isFalse);
+
+    changeVisibility(() => visible = true);
+    await tester.pump();
+    expect(tester.binding.hasScheduledFrame, isTrue);
+    expect(find.text('₹1,234.56'), findsOneWidget);
+
+    changeVisibility(() => amount = 1230.56);
+    await tester.pump();
+    expect(find.text('₹1,230.56'), findsOneWidget);
+
+    changeVisibility(() {
+      amount = 1359.56;
+      spendingRevision++;
+    });
+    await tester.pump();
+    expect(tester.binding.hasScheduledFrame, isTrue);
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(find.text('₹1,359.56'), findsOneWidget);
+  });
+  testWidgets('a chart starts its entrance when it scrolls into view', (
+    tester,
+  ) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    double elapsed = 0;
+    await tester.pumpWidget(
+      wrap(
+        Scaffold(
+          body: ListView(
+            controller: scroll,
+            cacheExtent: 400,
+            children: [
+              const SizedBox(height: 750),
+              ChartEntrance(
+                builder: (context, progress) => AnimatedBuilder(
+                  animation: progress,
+                  builder: (context, _) {
+                    elapsed = progress.value;
+                    return const SizedBox(height: 100);
+                  },
+                ),
+              ),
+              const SizedBox(height: 500),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(elapsed, 0);
+
+    scroll.jumpTo(350);
+    await tester.pumpAndSettle();
+    expect(elapsed, 1);
+  });
   testWidgets(
     'Planning a goal does not record a contribution or raise an existing reserve',
     (t) async {
@@ -177,31 +293,49 @@ void main() {
     expect(find.text('Create Account'), findsWidgets);
   });
 
-  testWidgets('launch keeps mark centered, then makes room for the name', (
+  testWidgets('splash reveals the wordmark, rupee, then dollar', (
     tester,
   ) async {
     final animation = AnimationController(
       vsync: tester,
-      duration: const Duration(milliseconds: 480),
+      duration: StartupSplash.entranceDuration,
     );
     addTearDown(animation.dispose);
     await tester.pumpWidget(wrap(StartupSplash(progress: animation)));
-    final mark = find.byType(Image);
-    final x = tester.getCenter(mark).dx;
-    expect(x, 400);
-    animation.forward();
+
+    double opacityOf(String text) => tester
+        .widget<Opacity>(
+          find
+              .ancestor(of: find.text(text), matching: find.byType(Opacity))
+              .first,
+        )
+        .opacity;
+
+    animation.value = .40;
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 280));
-    final middle = tester.getCenter(mark).dx;
-    await tester.pumpAndSettle();
-    final end = tester.getCenter(mark).dx;
-    expect(middle, inExclusiveRange(end, x));
-    expect(find.text(AppStrings.appName), findsOneWidget);
+    expect(opacityOf('harchu'), greaterThan(.95));
+    expect(opacityOf('₹'), 0);
+    expect(opacityOf(r'$'), 0);
+
+    animation.value = 800 / StartupSplash.entranceDuration.inMilliseconds;
+    await tester.pump();
+    expect(opacityOf('₹'), greaterThan(0));
+    expect(opacityOf(r'$'), 0);
+
+    animation.value = 1;
+    await tester.pump();
+    final mark = find.byType(Image);
+    final settled = tester.getCenter(mark);
+    expect(opacityOf(r'$'), .92);
+
     animation.reset();
     await tester.pumpWidget(
       wrap(StartupSplash(progress: animation), reduced: true),
     );
-    expect(tester.getCenter(mark).dx, end);
+    expect(opacityOf('harchu'), 1);
+    expect(opacityOf('₹'), .92);
+    expect(opacityOf(r'$'), .92);
+    expect(tester.getCenter(mark), settled);
   });
   for (final reduced in [true, false]) {
     testWidgets(

@@ -92,24 +92,23 @@ class ExpenseRepository {
 
   Future<ExpenseLocalState> read() => _serial(_snapshot);
 
-  Future<void> _put(Expense expense, {bool fromServer = false}) async {
+  LocalTransactionsCompanion _row(Expense expense, int revision) =>
+      LocalTransactionsCompanion.insert(
+        id: expense.id,
+        amountPaise: expenseAmountPaise(expense.grossAmount),
+        payload: jsonEncode(expense.toJson()),
+        serverRevision: Value(revision),
+        deletedAt: const Value(null),
+      );
+
+  Future<void> _put(Expense expense) async {
     final prior = await (database.select(
       database.localTransactions,
     )..where((r) => r.id.equals(expense.id))).getSingleOrNull();
     await database
         .into(database.localTransactions)
         .insertOnConflictUpdate(
-          LocalTransactionsCompanion.insert(
-            id: expense.id,
-            amountPaise: expenseAmountPaise(expense.grossAmount),
-            payload: jsonEncode(expense.toJson()),
-            serverRevision: Value(
-              fromServer
-                  ? expense.revision
-                  : (prior?.serverRevision ?? expense.revision),
-            ),
-            deletedAt: const Value(null),
-          ),
+          _row(expense, prior?.serverRevision ?? expense.revision),
         );
   }
 
@@ -375,6 +374,17 @@ class ExpenseRepository {
     ExpenseSyncOperation operation, {
     int? revision,
   }) => _serial(() async {
+    await _ack(operation, revision);
+    return _snapshot();
+  });
+
+  /// Publish a single fresh ledger after draining the queue.
+  Future<void> acknowledgeQueued(
+    ExpenseSyncOperation operation,
+    int revision,
+  ) => _serial(() => _ack(operation, revision));
+
+  Future<void> _ack(ExpenseSyncOperation operation, int? revision) async {
     await database.transaction(() async {
       final pending = await (database.select(
         database.localOutbox,
@@ -391,22 +401,24 @@ class ExpenseRepository {
       )..where((r) => r.id.equals(operation.id))).go();
     });
     generation++;
-    return _snapshot();
-  });
+  }
 
   Future<LocalOutboxData?> nextReady(DateTime now) => _serial(() async {
-    final rows = await (database.select(
-      database.localOutbox,
-    )..orderBy([(r) => OrderingTerm.asc(r.sequence)])).get();
-    final seen = <String>{};
-    for (final row in rows) {
-      if (!seen.add(row.expenseId)) continue;
-      if (!['pending', 'offline'].contains(row.status)) continue;
-      if (row.nextAttemptAt != null && row.nextAttemptAt!.isAfter(now))
-        continue;
-      return row;
-    }
-    return null;
+    // An earlier blocked edit must also block newer edits to the same expense.
+    final row = await database
+        .customSelect(
+          """
+      SELECT q.* FROM local_outbox q
+      WHERE q.status IN ('pending','offline')
+        AND (q.next_attempt_at IS NULL OR q.next_attempt_at <= ?)
+        AND NOT EXISTS (SELECT 1 FROM local_outbox earlier
+          WHERE earlier.expense_id=q.expense_id AND earlier.sequence<q.sequence)
+      ORDER BY q.sequence LIMIT 1
+    """,
+          variables: [Variable.withDateTime(now)],
+        )
+        .getSingleOrNull();
+    return row == null ? null : database.localOutbox.map(row.data);
   });
 
   Future<int> prepare(LocalOutboxData operation) => _serial(() async {
@@ -442,9 +454,13 @@ class ExpenseRepository {
       });
 
   Future<int> attentionCount() => _serial(
-    () async => (await database.select(database.localOutbox).get())
-        .where((r) => ['attention', 'auth', 'conflict'].contains(r.status))
-        .length,
+    () async =>
+        (await database
+                .customSelect(
+                  "SELECT COUNT(*) AS n FROM local_outbox WHERE status IN ('attention','auth','conflict')",
+                )
+                .getSingle())
+            .read<int>('n'),
   );
 
   Future<List<LocalOutboxData>> syncHealth() => _serial(
@@ -466,45 +482,141 @@ class ExpenseRepository {
     );
   });
 
-  /// Discard stale network snapshots if local state changed while fetching.
+  /// Overlap recent commits. Periodically reconcile older, late commits and
+  /// schema backfills which may not advance updated_at.
+  Future<DateTime?> syncSince() => _serial(() async {
+    final row = await database
+        .customSelect('SELECT * FROM sync_cursor WHERE id=1')
+        .getSingleOrNull();
+    if (row == null) return null;
+    final age =
+        DateTime.now().millisecondsSinceEpoch - row.read<int>('reconciled');
+    if (age < 0 || age >= const Duration(days: 7).inMilliseconds) return null;
+    return DateTime.parse(
+      row.read<String>('watermark'),
+    ).toUtc().subtract(const Duration(minutes: 2));
+  });
+
   Future<ExpenseLocalState> refresh(
     List<Expense> remote,
     int expectedGeneration,
-  ) => _serial(() async {
-    if (expectedGeneration != generation) return _snapshot();
-    await database.transaction(() async {
-      final local = await _snapshot();
-      final pending = local.pendingOperations.map((op) => op.expenseId).toSet();
-      final remoteIds = remote.map((e) => e.id).toSet();
-      final previous = {for (final e in local.expenses) e.id: e};
-      for (final expense in remote) {
-        if (pending.contains(expense.id)) continue;
-        // A legacy server returns only the calendar day. Retain a known
-        // local time for the same transaction and day until it is upgraded.
-        final prior = previous[expense.id];
-        final retainTime =
-            !expense.hasTime &&
-            prior != null &&
-            prior.hasTime &&
-            prior.date.year == expense.date.year &&
-            prior.date.month == expense.date.month &&
-            prior.date.day == expense.date.day;
-        await _put(
-          retainTime ? expense.copyWith(date: prior.date) : expense,
-          fromServer: true,
-        );
-      }
-      for (final expense in local.expenses) {
-        if (!pending.contains(expense.id) && !remoteIds.contains(expense.id)) {
-          await (database.delete(
-            database.localTransactions,
-          )..where((r) => r.id.equals(expense.id))).go();
+  ) => _serial(
+    () async =>
+        await _merge(remote, expectedGeneration, replace: true) ??
+        await _snapshot(),
+  );
+
+  Future<ExpenseLocalState?> mergeChanges(
+    ExpenseChanges changes,
+    int expectedGeneration, {
+    required bool reconcile,
+  }) => _serial(
+    () => _merge(
+      changes.expenses,
+      expectedGeneration,
+      changes: changes,
+      reconcile: reconcile,
+    ),
+  );
+
+  Future<ExpenseLocalState?> _merge(
+    List<Expense> remote,
+    int expectedGeneration, {
+    ExpenseChanges? changes,
+    bool reconcile = false,
+    bool replace = false,
+  }) async {
+    if (expectedGeneration != generation) return null;
+    final changed = await database.transaction(() async {
+      final pending =
+          (await database
+                  .customSelect('SELECT DISTINCT expense_id FROM local_outbox')
+                  .get())
+              .map((r) => r.read<String>('expense_id'))
+              .toSet();
+      final deleted = changes?.deleted ?? const <String, int>{};
+      final ids = {...remote.map((e) => e.id), ...deleted.keys}.toList();
+      final table = database.localTransactions;
+      final previous = <String, LocalTransaction>{};
+      if (replace) {
+        for (final r in await database.select(table).get()) {
+          previous[r.id] = r;
+        }
+      } else {
+        for (var start = 0; start < ids.length; start += 400) {
+          final slice = ids.skip(start).take(400);
+          final rows = await (database.select(
+            table,
+          )..where((r) => r.id.isIn(slice))).get();
+          for (final r in rows) {
+            previous[r.id] = r;
+          }
         }
       }
+      final writes = <LocalTransactionsCompanion>[];
+      for (final expense in remote) {
+        if (pending.contains(expense.id)) continue;
+        final prior = previous[expense.id];
+        if (prior != null && prior.serverRevision > expense.revision) continue;
+        var next = expense;
+        if (!expense.hasTime && prior != null && prior.deletedAt == null) {
+          final known = Expense.fromJson(
+            jsonDecode(prior.payload) as Map<String, dynamic>,
+          );
+          if (known.hasTime &&
+              known.date.year == expense.date.year &&
+              known.date.month == expense.date.month &&
+              known.date.day == expense.date.day) {
+            next = expense.copyWith(date: known.date);
+          }
+        }
+        final row = _row(next, expense.revision);
+        if (prior != null &&
+            prior.deletedAt == null &&
+            prior.serverRevision == expense.revision &&
+            prior.payload == row.payload.value)
+          continue;
+        writes.add(row);
+      }
+      final remove = <String>{
+        for (final e in deleted.entries)
+          if (!pending.contains(e.key) &&
+              previous.containsKey(e.key) &&
+              previous[e.key]!.serverRevision <= e.value)
+            e.key,
+      };
+      if (replace)
+        remove.addAll(
+          previous.keys.toSet().difference(ids.toSet()).difference(pending),
+        );
+      if (writes.isNotEmpty || remove.isNotEmpty) {
+        await database.batch((batch) {
+          batch.insertAllOnConflictUpdate(table, writes);
+          for (final id in remove) {
+            batch.deleteWhere(table, (r) => r.id.equals(id));
+          }
+        });
+      }
+      if (changes?.latest case final latest?) {
+        await database.customStatement(
+          """
+          INSERT INTO sync_cursor(id,watermark,reconciled) VALUES(1,?,?)
+          ON CONFLICT(id) DO UPDATE SET watermark=max(watermark,excluded.watermark),
+          reconciled=CASE WHEN excluded.reconciled>0 THEN excluded.reconciled ELSE reconciled END
+          WHERE excluded.watermark>watermark OR excluded.reconciled>0
+        """,
+          [
+            latest.toUtc().toIso8601String(),
+            reconcile ? DateTime.now().millisecondsSinceEpoch : 0,
+          ],
+        );
+      }
+      return writes.isNotEmpty || remove.isNotEmpty;
     });
+    if (!changed) return null;
     generation++;
     return _snapshot();
-  });
+  }
 
   Future<void> close() {
     _closing = true;

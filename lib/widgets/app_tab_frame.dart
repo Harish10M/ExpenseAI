@@ -5,9 +5,9 @@ import '../screens/groups_screen.dart';
 import 'package:flutter/material.dart';
 import '../screens/settings_screen.dart';
 import '../screens/add_expense_screen.dart';
-import '../utils/constants.dart';
 import '../utils/transitions.dart';
 import 'bottom_nav.dart';
+import 'kharchu_wordmark.dart';
 
 Future<void> showQuickExpenseEntry(
   BuildContext context, {
@@ -82,21 +82,12 @@ class _AppTabFrameState extends State<AppTabFrame> {
               padding: const EdgeInsets.fromLTRB(20, 6, 12, 4),
               child: Row(
                 children: [
-                  Image.asset(
-                    AppStrings.appMarkAsset,
-                    width: 32,
-                    height: 32,
-                    excludeFromSemantics: true,
-                  ),
-                  const SizedBox(width: 12),
                   Expanded(
-                    child: Text(
-                      AppStrings.appName,
-                      style: TextStyle(
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: KharchuWordmark(
+                        size: 31,
                         color: Theme.of(context).colorScheme.onSurface,
-                        fontSize: 20,
-                        letterSpacing: -.6,
-                        fontWeight: FontWeight.w500,
                       ),
                     ),
                   ),

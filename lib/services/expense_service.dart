@@ -17,21 +17,35 @@ class ExpenseService {
   }
 
   Future<List<Expense>> getExpenses({String? expectedUserId}) async {
-    final userId = _account(expectedUserId);
-    final result = <Expense>[];
-    for (var offset = 0; ; offset += 500) {
+    final changes = await getChanges(_account(expectedUserId), null);
+    return changes.expenses;
+  }
+
+  /// Page by immutable ID so concurrent deletes cannot shift later pages.
+  Future<ExpenseChanges> getChanges(String userId, DateTime? since) async {
+    final changes = ExpenseChanges();
+    String? after;
+    while (true) {
       _account(userId);
-      final res = await SupabaseService.client
+      var query = SupabaseService.client
           .from('transactions')
           .select()
-          .eq('user_id', userId)
-          .isFilter('deleted_at', null)
+          .eq('user_id', userId);
+      if (since != null) {
+        query = query.gte('updated_at', since.toUtc().toIso8601String());
+      }
+      if (after != null) query = query.gt('id', after);
+      final page = await query
           .order('id')
-          .range(offset, offset + 499)
+          .limit(500)
           .timeout(const Duration(seconds: 8));
       _account(userId);
-      result.addAll(res.map((e) => Expense.fromJson(e)));
-      if (res.length < 500) return result;
+      if (page.isEmpty) return changes;
+      for (final row in page) {
+        changes.add(row);
+      }
+      after = page.last['id'] as String;
+      if (page.length < 500) return changes;
     }
   }
 

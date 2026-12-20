@@ -310,7 +310,9 @@ void main() {
     data.plan.bills.add(const Bill('Rent', 600000, 15));
     final copy = MoneyPlan.fromJson(data.plan.toJson());
     expect(copy.bills.single.name, 'Rent');
-    await t.pumpWidget(shell(const HomeScreen(), data));
+    await t.pumpWidget(
+      shell(const HomeScreen(animateSpendingWave: false), data),
+    );
     await t.pumpAndSettle();
     await t.scrollUntilVisible(
       find.text('Bills & subscriptions'),
@@ -341,7 +343,9 @@ void main() {
         ..payday = 25
         ..limit = 2000000
         ..reserve = 460000;
-      await t.pumpWidget(shell(const HomeScreen(), data));
+      await t.pumpWidget(
+        shell(const HomeScreen(animateSpendingWave: false), data),
+      );
       await t.pumpAndSettle();
       expect(find.text('To save ₹4,600'), findsOneWidget);
       expect(find.text('Without saving'), findsOneWidget);

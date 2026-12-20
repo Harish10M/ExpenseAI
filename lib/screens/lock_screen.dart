@@ -171,7 +171,7 @@ class _PinBiometricLockUIState extends State<_PinBiometricLockUI>
               width: 72,
               height: 72,
               decoration: BoxDecoration(
-                gradient: AppColors.primaryGradient,
+                color: AppColors.brandNavy,
                 borderRadius: BorderRadius.circular(22),
                 boxShadow: [
                   BoxShadow(
@@ -181,10 +181,12 @@ class _PinBiometricLockUIState extends State<_PinBiometricLockUI>
                   ),
                 ],
               ),
-              child: const Icon(
-                Icons.lock_rounded,
-                color: Colors.white,
-                size: 36,
+              child: const Padding(
+                padding: EdgeInsets.all(14),
+                child: Image(
+                  image: AssetImage(AppStrings.appMarkAsset),
+                  excludeFromSemantics: true,
+                ),
               ),
             ),
             const SizedBox(height: 18),

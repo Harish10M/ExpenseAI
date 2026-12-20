@@ -5,6 +5,7 @@ import '../models/category.dart';
 import '../widgets/app_tab_frame.dart';
 import '../services/monthly_stats.dart';
 import '../widgets/spending_breakdown.dart';
+import '../widgets/spending_hero.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/expense.dart';
@@ -25,10 +26,16 @@ import 'stats_screen.dart';
 import 'settings_screen.dart' show CaptureScreen;
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this.onStats, this.onShowActivity});
+  const HomeScreen({
+    super.key,
+    this.onStats,
+    this.onShowActivity,
+    this.animateSpendingWave = true,
+  });
 
   final VoidCallback? onShowActivity;
   final VoidCallback? onStats;
+  final bool animateSpendingWave;
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -44,12 +51,14 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
+    final visible =
+        TickerMode.of(context) && !MediaQuery.disableAnimationsOf(context);
+    if (!visible) {
       _entrance.value = 1;
     } else if (!_started) {
-      _entrance.forward();
+      _entrance.forward(from: 0);
+      _started = true;
     }
-    _started = true;
   }
 
   @override
@@ -58,8 +67,7 @@ class _HomeScreenState extends State<HomeScreen>
     super.dispose();
   }
 
-  // One timeline for the entire feed. Rows built later by scrolling pick up
-  // its current position, so refreshes and returning to Home don't replay it.
+  // Refreshes and tab switches leave the existing feed in place.
   List<Widget> _enter(List<Widget> items) {
     var index = 0;
     return [
@@ -173,74 +181,61 @@ class _HomeScreenState extends State<HomeScreen>
                       sharedAxisRoute(const CaptureScreen()),
                     ),
                   ),
-                Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(24),
-                    gradient: LinearGradient(
-                      begin: Alignment.topRight,
-                      end: Alignment.bottomLeft,
-                      colors: [
-                        Color.alphaBlend(
-                          colors.primary.withValues(alpha: .19),
-                          colors.surface,
-                        ),
-                        colors.surface,
-                      ],
-                    ),
-                    border: Border.all(
-                      color: colors.primary.withValues(alpha: .17),
-                    ),
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const SizedBox(height: 6),
-                        SpendingBreakdown(
-                          stats: month,
-                          range: range,
-                          onStats: range == null
-                              ? openStats
-                              : () => Navigator.push(
+                SpendingCardSurface(
+                  animateWave: widget.animateSpendingWave,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SpendingBreakdown(
+                        stats: month,
+                        range: range,
+                        onStats: range == null
+                            ? openStats
+                            : () => Navigator.push(
+                                context,
+                                sharedAxisRoute(
+                                  TransactionsScreen(spendingRange: range),
+                                ),
+                              ),
+                      ),
+                      const SizedBox(height: 14),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Divider(
+                              height: 1,
+                              color: colors.onSurface.withValues(alpha: .1),
+                            ),
+                            if (budgets.isLoading && p.budget <= 0)
+                              const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 16),
+                                child: Text('Checking monthly budget…'),
+                              )
+                            else
+                              BudgetStatusCard(
+                                spent: month.spent,
+                                budget: p.budget / 100,
+                                period: p,
+                                showDaily:
+                                    expenses.captureError == null &&
+                                    expenses.loadError == null,
+                                budgetAvailable:
+                                    budgets.loadError == null ||
+                                    plan.payday != 1 ||
+                                    budgets.totalMonthlyBudget > 0,
+                                onSetBudget: () => Navigator.push(
                                   context,
                                   sharedAxisRoute(
-                                    TransactionsScreen(spendingRange: range),
+                                    const OnboardingScreen.editBudget(),
                                   ),
                                 ),
-                        ),
-                        const SizedBox(height: 14),
-                        Divider(
-                          height: 1,
-                          color: colors.onSurface.withValues(alpha: .1),
-                        ),
-                        if (budgets.isLoading && p.budget <= 0)
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 16),
-                            child: Text('Checking monthly budget…'),
-                          )
-                        else
-                          BudgetStatusCard(
-                            spent: month.spent,
-                            budget: p.budget / 100,
-                            period: p,
-                            showDaily:
-                                expenses.captureError == null &&
-                                expenses.loadError == null,
-                            budgetAvailable:
-                                budgets.loadError == null ||
-                                plan.payday != 1 ||
-                                budgets.totalMonthlyBudget > 0,
-                            onSetBudget: () => Navigator.push(
-                              context,
-                              sharedAxisRoute(
-                                const OnboardingScreen.editBudget(),
                               ),
-                            ),
-                          ),
-                      ],
-                    ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 14),

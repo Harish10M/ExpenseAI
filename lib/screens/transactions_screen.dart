@@ -1,6 +1,9 @@
 import '../utils/motion.dart';
+import '../widgets/ledger_summary.dart';
+import '../widgets/home_privacy.dart';
 import '../models/category.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:intl/intl.dart';
 
 import 'package:provider/provider.dart';
@@ -38,11 +41,51 @@ class TransactionsScreen extends StatefulWidget {
   State<TransactionsScreen> createState() => _TransactionsScreenState();
 }
 
-class _TransactionsScreenState extends State<TransactionsScreen> {
+class _TransactionsScreenState extends State<TransactionsScreen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _entry = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1160),
+  );
+  bool _visible = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible =
+        TickerMode.valuesOf(context).enabled &&
+        !MediaQuery.disableAnimationsOf(context);
+    if (!visible) {
+      _entry.value = 1;
+    } else if (!_visible) {
+      _entry.forward(from: 0);
+    }
+    _visible = visible;
+  }
+
+  Widget _enter(Widget child, {int order = 0, Key? key}) => AnimatedBuilder(
+    key: key,
+    animation: _entry,
+    builder: (context, child) {
+      final start = order.clamp(0, 8) * 75;
+      final t = AppMotion.entranceCurve.transform(
+        ((_entry.value * 1160 - start) / 560).clamp(0.0, 1.0),
+      );
+      return Opacity(
+        opacity: .3 + .7 * t,
+        child: Transform.translate(
+          offset: Offset(0, 24 * (1 - t)),
+          child: child,
+        ),
+      );
+    },
+    child: child,
+  );
   final _query = TextEditingController();
   ExpenseCategory? _category;
   @override
   void dispose() {
+    _entry.dispose();
     _query.dispose();
     super.dispose();
   }
@@ -458,6 +501,64 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
     );
   }
 
+  Object? _cachedKey;
+  List<Expense>? _cachedSource;
+  (List<Expense>, List<Object>, double, double)? _cachedActivity;
+
+  (List<Expense>, List<Object>, double, double) _activity(
+    List<Expense> expenses,
+  ) {
+    final key = (
+      _sort,
+      _category,
+      _type,
+      _source,
+      _reviewOnly,
+      _filter,
+      _range,
+      _query.text,
+      DateUtils.dateOnly(DateTime.now()),
+      Intl.getCurrentLocale(),
+    );
+    if (_leaving.isEmpty &&
+        _cachedKey == key &&
+        listEquals(_cachedSource, expenses)) {
+      return _cachedActivity!;
+    }
+    _cachedSource = List<Expense>.of(expenses, growable: false);
+    final sorted = _applySort(_applyFilter(expenses));
+    final byAmount = _sort == _Sort.amountDesc || _sort == _Sort.amountAsc;
+    final dateLabel = DateFormat('EEE, d MMM yyyy');
+    final grouped = <String, List<Expense>>{};
+    double spending = 0, income = 0;
+    for (final e in sorted) {
+      if (e.category == ExpenseCategory.income) {
+        income += e.amount;
+      } else {
+        spending += e.amount;
+      }
+      final date = e.date.toLocal();
+      final relative = DateFormatter.format(date);
+      final label = relative == 'Today' || relative == 'Yesterday'
+          ? relative
+          : dateLabel.format(date);
+      grouped
+          .putIfAbsent(
+            byAmount
+                ? (_sort == _Sort.amountDesc ? 'Highest first' : 'Lowest first')
+                : label,
+            () => [],
+          )
+          .add(e);
+    }
+    final rows = <Object>[
+      for (final group in grouped.entries) ...[group, ...group.value],
+    ];
+
+    _cachedKey = _leaving.isEmpty ? key : null;
+    return _cachedActivity = (sorted, rows, spending, income);
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -466,140 +567,77 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
         bottom: false,
         child: Consumer<ExpenseProvider>(
           builder: (context, provider, _) {
-            final sorted = _applySort(_applyFilter(provider.expenses));
+            final (sorted, rows, spending, income) = _activity(
+              provider.expenses,
+            );
             final compact =
                 MediaQuery.sizeOf(context).height < 700 ||
                 MediaQuery.textScalerOf(context).scale(14) > 18;
             final byAmount =
                 _sort == _Sort.amountDesc || _sort == _Sort.amountAsc;
-            final dateLabel = DateFormat('EEE, d MMM yyyy');
-            final grouped = <String, List<Expense>>{};
-            double spending = 0, income = 0;
-            for (final e in sorted) {
-              if (e.category == ExpenseCategory.income) {
-                income += e.amount;
-              } else {
-                spending += e.amount;
-              }
-              final date = e.date.toLocal();
-              final relative = DateFormatter.format(date);
-              final label = relative == 'Today' || relative == 'Yesterday'
-                  ? relative
-                  : dateLabel.format(date);
-              grouped
-                  .putIfAbsent(
-                    byAmount
-                        ? (_sort == _Sort.amountDesc
-                              ? 'Highest first'
-                              : 'Lowest first')
-                        : label,
-                    () => [],
-                  )
-                  .add(e);
-            }
             final filtered =
+                _range != null ||
                 _query.text.isNotEmpty ||
                 _reviewOnly ||
                 _category != null ||
                 _filter != _Filter.all ||
                 _type != 'All' ||
                 _source != null;
-            final rows = <Object>[
-              for (final group in grouped.entries) ...[group, ...group.value],
-            ];
             return CustomScrollView(
               key: const PageStorageKey('transactions-scroll'),
               slivers: [
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
                   sliver: SliverToBoxAdapter(
-                    child: Row(
-                      children: [
-                        const Expanded(
-                          child: Text(
-                            'Activity',
-                            style: TextStyle(
-                              fontSize: 30,
-                              fontWeight: FontWeight.w600,
+                    child: _enter(
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Activity',
+                              style: TextStyle(
+                                fontSize: 30,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
-                        ),
-                        IconButton(
-                          tooltip: 'Stats',
-                          onPressed:
-                              widget.onStats ??
-                              () => Navigator.push(
-                                context,
-                                sharedAxisRoute(const StatsScreen()),
-                              ),
-                          icon: const Icon(Icons.bar_chart_rounded),
-                        ),
-                        if (Navigator.canPop(context))
                           IconButton(
-                            tooltip: 'Back',
-                            onPressed: () => Navigator.pop(context),
-                            icon: const Icon(Icons.close_rounded),
+                            tooltip: 'Stats',
+                            onPressed:
+                                widget.onStats ??
+                                () => Navigator.push(
+                                  context,
+                                  sharedAxisRoute(
+                                    HomePrivacy(
+                                      hidden: HomePrivacy.of(context),
+                                      child: const StatsScreen(),
+                                    ),
+                                  ),
+                                ),
+                            icon: const Icon(Icons.bar_chart_rounded),
                           ),
-                      ],
+                          if (Navigator.canPop(context))
+                            IconButton(
+                              tooltip: 'Back',
+                              onPressed: () => Navigator.pop(context),
+                              icon: const Icon(Icons.close_rounded),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
                 if (!provider.isLoading && sorted.isNotEmpty && !compact)
                   SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${sorted.length} ${sorted.length == 1 ? 'transaction' : 'transactions'} · ${filtered ? 'Filtered results' : 'All time'}',
-                            style: TextStyle(color: cs.onSurfaceVariant),
-                          ),
-                          const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              for (final item in [
-                                ('Spent', spending),
-                                ('Income', income),
-                              ])
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        item.$1,
-                                        style: TextStyle(
-                                          color: cs.onSurfaceVariant,
-                                          fontSize: 13,
-                                        ),
-                                      ),
-                                      FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        child: Text(
-                                          CurrencyFormatter.formatPrecise(
-                                            item.$2,
-                                          ),
-                                          style: TextStyle(
-                                            fontSize: 24,
-                                            fontWeight: FontWeight.w500,
-                                            color: item.$1 == 'Income'
-                                                ? (Theme.of(
-                                                            context,
-                                                          ).brightness ==
-                                                          Brightness.dark
-                                                      ? const Color(0xff66d2b0)
-                                                      : const Color(0xff14664c))
-                                                : cs.onSurface,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ],
+                    child: _enter(
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                        child: LedgerSummary(
+                          spent: spending,
+                          income: income,
+                          activityLabel:
+                              '${sorted.length} ${sorted.length == 1 ? 'transaction' : 'transactions'} · ${filtered ? 'Filtered results' : 'All time'}',
+                        ),
                       ),
                     ),
                   ),
@@ -685,9 +723,13 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                             height: 52,
                             decoration: BoxDecoration(
                               color: cs.surface,
-                              shape: BoxShape.circle,
+                              borderRadius: BorderRadius.circular(16),
                             ),
-                            child: const Icon(Icons.tune_rounded, size: 21),
+                            child: Icon(
+                              Icons.sort_rounded,
+                              size: 22,
+                              color: cs.primary,
+                            ),
                           ),
                         ),
                       ],
@@ -873,9 +915,12 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                       _filter,
                       _range,
                     )),
-                    duration: AppMotion.duration(context),
+                    duration: AppMotion.duration(
+                      context,
+                      const Duration(milliseconds: 260),
+                    ),
                     tween: Tween(
-                      begin: MediaQuery.disableAnimationsOf(context) ? 1 : .62,
+                      begin: MediaQuery.disableAnimationsOf(context) ? 1 : .8,
                       end: 1,
                     ),
                     curve: AppMotion.curve,
@@ -888,18 +933,44 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                         itemBuilder: (context, index) {
                           final item = rows[index];
                           if (item is Expense) {
-                            final card = ExpenseCard(
-                              key: ValueKey(item.id),
-                              expense: item,
-                              showTime: !byAmount,
-                              onDelete: () => provider.deleteExpense(item.id),
-                              onTap: () => _openEdit(context, item),
-                              onLongPress:
-                                  item.category == ExpenseCategory.income
-                                  ? null
-                                  : () => _actions(item),
+                            final first =
+                                index == 0 || rows[index - 1] is! Expense;
+                            final last =
+                                index + 1 == rows.length ||
+                                rows[index + 1] is! Expense;
+                            final card = Material(
+                              color: cs.surface,
+                              clipBehavior: Clip.antiAlias,
+                              borderRadius: BorderRadius.vertical(
+                                top: Radius.circular(first ? 20 : 0),
+                                bottom: Radius.circular(last ? 20 : 0),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                ),
+                                child: ExpenseCard(
+                                  showDivider: !last,
+                                  key: ValueKey(item.id),
+                                  expense: item,
+                                  showTime: !byAmount,
+                                  onDelete: () =>
+                                      provider.deleteExpense(item.id),
+                                  onTap: () => _openEdit(context, item),
+                                  onLongPress:
+                                      item.category == ExpenseCategory.income
+                                      ? null
+                                      : () => _actions(item),
+                                ),
+                              ),
                             );
-                            if (!_reviewOnly) return card;
+                            if (!_reviewOnly) {
+                              return _enter(
+                                card,
+                                order: index + 1,
+                                key: ValueKey(item.id),
+                              );
+                            }
                             final leaving =
                                 _leaving.contains(item.id) &&
                                 item.reviewStatus ==
@@ -965,29 +1036,42 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                                     ? e.amount
                                     : -e.amount),
                           );
-                          return Padding(
-                            padding: const EdgeInsets.only(top: 16, bottom: 3),
-                            child: Wrap(
-                              alignment: WrapAlignment.spaceBetween,
-                              spacing: 8,
-                              children: [
-                                Text(
-                                  group.key,
-                                  style: Theme.of(context).textTheme.titleSmall,
-                                ),
-                                Text(
-                                  'Net ${net < 0 ? '−' : ''}${CurrencyFormatter.formatPrecise(net.abs())}',
-                                  style: TextStyle(
-                                    color: net == 0
-                                        ? cs.onSurfaceVariant
-                                        : transactionColor(
-                                            context,
-                                            income: net > 0,
-                                          ),
-                                    fontSize: 13,
+                          return (index == 0
+                              ? _enter
+                              : (Widget child) => child)(
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                top: 12,
+                                bottom: 8,
+                              ),
+                              child: Wrap(
+                                alignment: WrapAlignment.spaceBetween,
+                                spacing: 8,
+                                children: [
+                                  Text(
+                                    group.key,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium
+                                        ?.copyWith(fontWeight: FontWeight.w600),
                                   ),
-                                ),
-                              ],
+                                  Text(
+                                    HomePrivacy.mask(
+                                      context,
+                                      'Net ${net < 0 ? '−' : ''}${CurrencyFormatter.formatPrecise(net.abs())}',
+                                    ),
+                                    style: TextStyle(
+                                      color: net == 0
+                                          ? cs.onSurfaceVariant
+                                          : transactionColor(
+                                              context,
+                                              income: net > 0,
+                                            ),
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           );
                         },
@@ -1022,9 +1106,9 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
           duration: AppMotion.duration(context),
           curve: AppMotion.curve,
           constraints: const BoxConstraints(minHeight: 48),
-          padding: const EdgeInsets.symmetric(horizontal: 11),
+          padding: const EdgeInsets.symmetric(horizontal: 9),
           decoration: BoxDecoration(
-            color: selected ? cs.primaryContainer : Colors.transparent,
+            color: selected ? cs.primaryContainer : cs.surface,
             borderRadius: BorderRadius.circular(32),
           ),
           child: Row(

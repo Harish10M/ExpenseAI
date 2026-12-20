@@ -1,0 +1,10 @@
+Kharchu 1.0.0 (17) · Edit expense
+
+• Edit the amount in a smaller card with a gently moving wave. The amount stays still while you type.
+• Update the description, category, date and notes in one place. Save changes stays within reach as you scroll.
+• Tap Category to open the new picker. Your current category is marked with a check.
+• Switch between light and dark mode in the editor without changing your app theme or losing unsaved edits.
+• Choose whether to remember a category for future payments to the same merchant on this device.
+• The editor respects reduced motion and adapts to larger text.
+
+For testing, try editing an expense, switching themes before saving, then reopening the expense from Activity to check your changes.

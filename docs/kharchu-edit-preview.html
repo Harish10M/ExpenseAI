@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kharchu · Edit expense preview</title>
+<style>
+@font-face{font-family:Outfit;src:url(../assets/fonts/Outfit.ttf)}
+*{box-sizing:border-box}body{--bg:#f5f7fc;--surface:white;--ink:#141928;--muted:#535e76;--line:#e6e8f1;--accent:#6136b6;--tint:#efe9fe;--hero:#e2d8f7;margin:0;background:#e3e7f0;color:var(--ink);font:16px Outfit,system-ui;display:grid;place-items:center;min-height:100dvh}
+body.dark{color-scheme:dark;--bg:#08080b;--surface:#17171c;--ink:#faf9ff;--muted:#b8b7ca;--line:#30303b;--accent:#c2a2ff;--tint:#302541;--hero:#372b4f;background:#111116}
+main{width:min(100%,390px);height:min(844px,100dvh);display:flex;flex-direction:column;background:var(--bg);overflow:hidden;position:relative}
+@media(min-width:500px){main{border-radius:32px;box-shadow:0 20px 70px #19213e24}}
+button,input{appearance:none;border:0;color:inherit;font:inherit;padding:0;min-width:0;background:none}
+button{cursor:pointer;transition:transform .18s}button:active{transform:scale(.97)}
+header,footer,.row,.line{display:flex;align-items:center;gap:12px}
+header{padding:14px 14px 10px}header button{width:44px;height:44px;display:grid;place-items:center}
+h1,h2{margin:0;flex:1;font-size:23px;font-weight:600;letter-spacing:-.6px}
+svg{width:21px;height:21px;flex:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none}
+section{overflow:auto;scrollbar-width:none;flex:1;padding:4px 18px 20px}
+article{background:var(--surface);border-radius:21px;margin-bottom:14px;padding:0 16px;animation:enter .47s cubic-bezier(.2,.75,.25,1) backwards}
+article:nth-child(2){animation-delay:.07s}article:nth-child(3){animation-delay:.13s}
+.hero{display:block;isolation:isolate;position:relative;overflow:hidden;border-radius:24px;padding:18px 19px 0;background:linear-gradient(35deg,var(--surface),var(--hero));border:1px solid color-mix(in srgb,var(--accent) 22%,transparent)}
+#wave{position:absolute;inset:0;width:100%;height:100%;z-index:-1;color:var(--accent);stroke-width:.65;opacity:.24;animation:drift 7s ease-in-out infinite alternate}
+small{display:block;color:var(--muted);font-size:13px;line-height:1.5}
+.line{gap:2px;font-size:46px;letter-spacing:-2px;font-weight:500;margin:0 0 12px}
+.line input{width:100%;letter-spacing:-1.7px}
+.line svg{width:17px;color:var(--accent)}
+.split{font-size:14px;font-weight:550;color:var(--accent);border-top:1px solid color-mix(in srgb,var(--ink) 12%,transparent);height:48px;display:flex;align-items:center;gap:9px;width:100%}
+.split svg:last-child{margin-left:auto}
+.row{min-height:73px;width:100%;text-align:left;position:relative}
+.row+.row{border-top:1px solid var(--line)}
+.row>svg{color:var(--muted);width:19px}
+.row span{flex:1;min-width:0;overflow-wrap:anywhere}
+.row input:not([type=checkbox]){display:block;width:100%}
+input::placeholder{color:var(--muted)}
+i{display:grid;place-items:center;width:36px;height:36px;border-radius:13px;background:var(--tint);color:var(--accent)}
+.row:focus-within small{color:var(--accent)}
+input[type=checkbox]{cursor:pointer;position:relative;width:46px;height:27px;background:#999fb1;border-radius:30px;transition:.25s;flex:none}
+input[type=checkbox]:checked{background:var(--accent)}
+input[type=checkbox]:before{content:'';position:absolute;left:4px;top:4px;width:19px;height:19px;border-radius:50%;background:var(--surface);transition:.25s}
+input:checked:before{transform:translateX(19px)}
+.rule{padding:15px 0;font-size:15px}.rule small{margin-top:4px}
+footer{padding:12px 18px 21px}
+footer button{border-radius:18px;background:var(--accent);color:var(--bg);width:100%;height:56px;font-weight:600;font-size:17px}
+dialog{background:var(--surface);color:inherit;border:none;border-radius:26px 26px 0 0;width:min(390px,100%);max-width:100%;padding:12px 18px 24px;margin:auto auto max(0px,calc((100dvh - 844px)/2));max-height:84dvh}
+dialog[open]{animation:enter .3s ease-out}dialog::backdrop{background:#11122666}
+dialog header{padding:0 0 8px}dialog .row{min-height:52px}
+#toast{position:absolute;bottom:100px;background:var(--ink);color:var(--surface);margin:0 18px;border-radius:16px;padding:14px 18px;font-size:14px;animation:enter .3s}
+@keyframes enter{from{opacity:0;transform:translateY(16px)}}@keyframes drift{to{transform:translate(9px,6px) scale(1.1)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+<main>
+<header><button id="back" aria-label="Reset preview" data-icon="back"></button><h1>Edit expense</h1><button id="theme" aria-label="Switch theme" data-icon="moon"></button></header>
+<section>
+<article class="hero">
+<svg id="wave" viewBox="0 0 350 160" preserveAspectRatio="none"></svg>
+<label><small>Amount</small><div class="line">₹<input id="amount" aria-label="Amount" inputmode="decimal" value="245.00"><b data-icon="edit"></b></div></label>
+<button class="split" id="split"><b data-icon="split"></b>Split or record a refund<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+</article>
+<article>
+<label class="row"><i data-icon="shop"></i><span><small>Description</small><input id="title" value="Morning coffee" required></span></label>
+<button class="row" id="picker"><i id="catIcon"></i><span><small>Category</small><strong id="cat" style="font-weight:450"></strong></span><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+<label class="row"><i data-icon="date"></i><span><small>Date</small><input type="date" id="day"></span></label>
+<label class="row"><i data-icon="note"></i><span><small>Notes</small><input id="notes" placeholder="Add a note"></span></label>
+</article>
+<article><label class="row rule"><span>Remember this category<small id="hint"></small></span><input type="checkbox" id="remember"></label></article>
+</section>
+<footer><button id="save">Save changes</button></footer>
+<div id="toast" role="status" hidden></div>
+<dialog id="sheet"><header><h2>Choose category</h2><button aria-label="Close" data-icon="close" onclick="this.closest('dialog').close()"></button></header><div id="list"></div></dialog>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const paths={back:'M15 5l-7 7 7 7',moon:'M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11Z',edit:'M4 16L17 3l4 4L8 20l-5 1ZM14 6l4 4',split:'M12 21V11L5 4M5 10V4h6M15 8l4-4M14 4h5v5',shop:'M3 10l2-6h14l2 6Q19 15 15 11Q12 15 9 11Q5 15 3 10M5 13v8h14v-8M10 21v-5h4v5',date:'M4 5h16v16H4ZM4 10h16M8 3v4M16 3v4M9 15h2',note:'M5 3h14v13l-5 5H5ZM9 8h6M9 12h4M14 21v-5h5',close:'M6 6l12 12M6 18L18 6',check:'M4 13l5 5L20 6'};
+const icon=d=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+d+'"/></svg>';
+document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(paths[el.dataset.icon]));
+for(let i=0;i<28;i++)$('wave').innerHTML+='<path d="M136 133 C245 '+(134+i)+' 254 '+(-58+i*4)+' 385 '+(16+i)+'"/>';
+const cats=['Food & Dining','Transport','Entertainment','Shopping','Bills & Utilities','Health','Education','Other','Uncategorized','Income'];
+const icons=['M4 3v6q3 4 6 0V3M7 3v18M19 21V3q-6 4-5 11h5','M4 18h16V10l-3-6H7l-3 6ZM4 10h16M7 14h1M16 14h1M6 18v3M18 18v3','M3 6h18v14H3ZM3 11h18M9 6l-3 5M16 6l-3 5','M4 8h16l1 13H3ZM8 10V6a4 4 0 0 1 8 0v4',paths.note,'M12 21L4 13C-3 5 8 0 12 7C16 0 27 5 20 13Z','M2 9l10-5 10 5-10 5ZM6 12v5q6 5 12 0v-5','M5 12h1M12 12h1M19 12h1','M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M9 9a3 3 0 1 1 4 3l-1 2M12 17v.2','M3 4v16h18M8 16v-5M13 16V5M18 16V9'];
+const colors=['#d04a36','#3678ca','#8851cb','#6457bd','#ad6911','#c04771','#278073','#74748a','#74748a','#15865e'];
+function paint(el,i){el.innerHTML=icon(icons[i]);el.style.color='color-mix(in srgb,'+colors[i]+' 75%,var(--ink))';el.style.background='color-mix(in srgb,'+colors[i]+' 13%,var(--surface))'}
+let active=0;
+function choose(i){active=i;$('cat').textContent=cats[i];paint($('catIcon'),i);$('hint').textContent='Use '+cats[i]+' for future payments to Bean House on this device.';$('sheet').close()}
+choose(0);
+$('picker').onclick=()=>{$('list').replaceChildren();cats.forEach((name,i)=>{const b=document.createElement('button');b.className='row';b.innerHTML='<i></i><span>'+name+'</span>'+(active===i?icon(paths.check):'');paint(b.firstChild,i);b.onclick=()=>choose(i);$('list').append(b)});$('sheet').showModal()};
+$('theme').onclick=()=>document.body.classList.toggle('dark');
+$('day').value=$('day').max=new Date().toLocaleDateString('sv-SE');
+$('back').onclick=()=>location.reload();
+let timer;function notice(msg){clearTimeout(timer);$('toast').hidden=false;$('toast').textContent=msg;timer=setTimeout(()=>$('toast').hidden=true,2300)}
+$('save').onclick=()=>notice(Number($('amount').value)>0&&$('title').value.trim()&&$('day').value?'Preview only · No payment was changed.':'Enter an amount, description and date.');
+$('split').onclick=()=>notice('In Kharchu, this opens the split and refund screen.');
+</script></html>
