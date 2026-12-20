@@ -1,3 +1,10 @@
+# <img src="docs/screenshots/v17/mark.png" width="36" alt=""> Kharchu - Expense Tracker
+
+
+https://github.com/user-attachments/assets/f5c715a8-23d0-438c-a1e1-9d975d9a445e
+
+
+
 # <img src="docs/screenshots/v17/mark.png" width="36" alt=""> Kharchu
 
 **How much can I spend today and still hit my savings target?** Kharchu is an Android expense tracker that answers that question using your next payday, upcoming bills and recorded spending.
@@ -93,3 +100,4 @@ Supabase handles authentication and sync. Firebase supports Android distribution
 ## License
 
 [MIT](LICENSE)
+
